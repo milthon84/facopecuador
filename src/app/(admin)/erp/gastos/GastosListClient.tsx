@@ -53,7 +53,7 @@ import {
   getExpenseDocTypeLabel,
   formatExpenseDocNumber,
 } from "@/lib/expense-areas";
-import { linkExpenseToFactura, deleteOrVoidExpense, importSriRecibidosAction } from "./actions";
+import { linkExpenseToFactura, deleteOrVoidExpense, importSriRecibidosAction, ignoreSriFacturaAction } from "./actions";
 import { decodeSriFileBytes, parseSriRecibidosText, SriParseResult } from "@/lib/sri-recibidos-parser";
 
 const CATEGORY_COLORS: Record<string, string> = {
@@ -172,6 +172,27 @@ export default function GastosListClient({
     importedMonths: string[];
   } | null>(null);
   const sriFileInputRef = useRef<HTMLInputElement>(null);
+  const [ignoringClave, setIgnoringClave] = useState<string | null>(null);
+  const [dismissedClaves, setDismissedClaves] = useState<Set<string>>(() => new Set());
+
+  const handleIgnoreSriFactura = async (fac: FacturaRecibida) => {
+    const label = fac.numero_comprobante ? `#${fac.numero_comprobante}` : fac.clave_acceso;
+    if (!confirm(`¿Marcar la factura ${label} (${fac.razon_social || "Proveedor"}) como anulada/omitida?\nDejará de aparecer en pendientes del SRI.`)) {
+      return;
+    }
+    setIgnoringClave(fac.clave_acceso);
+    setSriImportError(null);
+    const res = await ignoreSriFacturaAction(fac.clave_acceso);
+    setIgnoringClave(null);
+    if (res?.success) {
+      setDismissedClaves((prev) => new Set(prev).add(fac.clave_acceso));
+      startTransition(() => {
+        router.refresh();
+      });
+    } else {
+      alert(res?.error || "No se pudo omitir la factura.");
+    }
+  };
 
   const handleSriFileSelected = async (file: File) => {
     setSriImportError(null);
@@ -318,10 +339,11 @@ export default function GastosListClient({
   const [linkingSuccess, setLinkingSuccess] = useState<string | null>(null);
   const [linkingError, setLinkingError] = useState<string | null>(null);
 
-  const pendingCount = pendingFacturasMes.length;
+  const visiblePendingFacturas = pendingFacturasMes.filter((f) => !dismissedClaves.has(f.clave_acceso));
+  const pendingCount = visiblePendingFacturas.length;
 
   // Facturas pendientes del mes filtradas por búsqueda
-  const filteredPendingInvoices = pendingFacturasMes.filter((f) => {
+  const filteredPendingInvoices = visiblePendingFacturas.filter((f) => {
     if (!pendingSearch.trim()) return true;
     const q = pendingSearch.toLowerCase();
     return (
@@ -1192,19 +1214,35 @@ export default function GastosListClient({
                         </div>
                       </div>
 
-                      <div className="mt-2.5 pt-2 border-t border-lilac-50 flex items-center justify-between">
-                        <span className="text-[10px] text-ink-400 font-mono truncate max-w-[120px]">
+                      <div className="mt-2.5 pt-2 border-t border-lilac-50 flex items-center justify-between gap-2">
+                        <span className="text-[10px] text-ink-400 font-mono truncate max-w-[110px]">
                           RUC: {fac.ruc_emisor}
                         </span>
                         {canEdit && (
-                          <Link
-                            href={`/erp/gastos/nuevo?factura=${fac.clave_acceso}`}
-                            onClick={() => setIsPendingModalOpen(false)}
-                            className="inline-flex items-center gap-1 text-[11px] font-bold text-lilac-700 hover:text-lilac-900 bg-lilac-50 hover:bg-lilac-100 px-2.5 py-1 rounded-lg transition"
-                          >
-                            <span>Registrar Gasto</span>
-                            <ArrowRight size={12} />
-                          </Link>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              disabled={ignoringClave === fac.clave_acceso}
+                              onClick={() => handleIgnoreSriFactura(fac)}
+                              className="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-700 hover:text-rose-900 bg-rose-50 hover:bg-rose-100 border border-rose-200 px-2 py-1 rounded-lg transition disabled:opacity-50 cursor-pointer"
+                              title="Marcar como anulada u omitida para que no vuelva a aparecer como pendiente"
+                            >
+                              {ignoringClave === fac.clave_acceso ? (
+                                <Loader2 size={11} className="animate-spin" />
+                              ) : (
+                                <Trash2 size={11} />
+                              )}
+                              <span>Anulada</span>
+                            </button>
+                            <Link
+                              href={`/erp/gastos/nuevo?factura=${fac.clave_acceso}`}
+                              onClick={() => setIsPendingModalOpen(false)}
+                              className="inline-flex items-center gap-1 text-[11px] font-bold text-lilac-700 hover:text-lilac-900 bg-lilac-50 hover:bg-lilac-100 px-2.5 py-1 rounded-lg transition"
+                            >
+                              <span>Registrar Gasto</span>
+                              <ArrowRight size={12} />
+                            </Link>
+                          </div>
                         )}
                       </div>
                     </div>

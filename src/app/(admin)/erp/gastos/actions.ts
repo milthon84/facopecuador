@@ -683,3 +683,37 @@ export async function importSriRecibidosAction(rawText: string) {
     };
   }
 }
+
+/**
+ * Marca una factura recibida del SRI como 'ignorado' (p. ej. factura anulada en el SRI)
+ * para que deje de aparecer como pendiente en FACOP y no vuelva a reingresar como pendiente.
+ */
+export async function ignoreSriFacturaAction(claveAcceso: string) {
+  try {
+    await assertWritePermission("/erp/gastos");
+    if (!claveAcceso || !claveAcceso.trim()) {
+      return { success: false, error: "Clave de acceso inválida." };
+    }
+
+    const supabase = createAdminClient();
+    const { error } = await supabase
+      .from("facturas_recibidas")
+      .update({ estado_facop: "ignorado" })
+      .eq("clave_acceso", claveAcceso.trim());
+
+    if (error) {
+      return { success: false, error: error.message || "No se pudo omitir la factura del SRI." };
+    }
+
+    revalidatePath("/erp/gastos");
+    revalidatePath("/erp/gastos/nuevo");
+
+    return { success: true };
+  } catch (err: any) {
+    console.error("Error en ignoreSriFacturaAction:", err);
+    return {
+      success: false,
+      error: err?.message || "Error al marcar la factura como anulada/omitida.",
+    };
+  }
+}
