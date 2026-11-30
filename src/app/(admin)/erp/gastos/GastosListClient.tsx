@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition, useMemo } from "react";
+import { useState, useTransition, useMemo, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -27,6 +27,7 @@ import {
   RotateCcw,
   Trash2,
   Download,
+  Upload,
   Loader2,
   Eye,
   ZoomIn,
@@ -52,7 +53,8 @@ import {
   getExpenseDocTypeLabel,
   formatExpenseDocNumber,
 } from "@/lib/expense-areas";
-import { linkExpenseToFactura, deleteOrVoidExpense } from "./actions";
+import { linkExpenseToFactura, deleteOrVoidExpense, importSriRecibidosAction } from "./actions";
+import { decodeSriFileBytes, parseSriRecibidosText, SriParseResult } from "@/lib/sri-recibidos-parser";
 
 const CATEGORY_COLORS: Record<string, string> = {
   // 6 Categorías oficiales
@@ -151,9 +153,78 @@ export default function GastosListClient({
   const monthlyClosedSet = new Set(monthlyClosedList);
   const annualClosedYears = new Set(annualClosedYearsList);
 
-  // Modal 1: Facturas SRI Pendientes del Mes
+  // Modal 1: Facturas SRI Pendientes del Mes + Importación manual de archivo SRI
   const [isPendingModalOpen, setIsPendingModalOpen] = useState(false);
   const [pendingSearch, setPendingSearch] = useState("");
+  const [showSriUploadPanel, setShowSriUploadPanel] = useState(false);
+  const [sriRawText, setSriRawText] = useState<string>("");
+  const [sriFileName, setSriFileName] = useState<string>("");
+  const [sriParsePreview, setSriParsePreview] = useState<SriParseResult | null>(null);
+  const [isImportingSri, setIsImportingSri] = useState(false);
+  const [sriImportError, setSriImportError] = useState<string | null>(null);
+  const [sriImportResult, setSriImportResult] = useState<{
+    totalParsed: number;
+    insertedPending: number;
+    insertedLinked: number;
+    unchanged: number;
+    updated: number;
+    skippedNonFactura: number;
+    importedMonths: string[];
+  } | null>(null);
+  const sriFileInputRef = useRef<HTMLInputElement>(null);
+
+  const handleSriFileSelected = async (file: File) => {
+    setSriImportError(null);
+    setSriImportResult(null);
+    try {
+      const buffer = await file.arrayBuffer();
+      const text = decodeSriFileBytes(buffer);
+      const parsed = parseSriRecibidosText(text);
+      setSriFileName(file.name);
+      setSriRawText(text);
+      setSriParsePreview(parsed);
+      if (parsed.rows.length === 0 && parsed.errors.length > 0) {
+        setSriImportError(parsed.errors[0]);
+      }
+    } catch (err: any) {
+      setSriImportError(err?.message || "No se pudo leer el archivo seleccionado.");
+    }
+  };
+
+  const handleConfirmSriImport = async () => {
+    if (!sriRawText.trim()) return;
+    setIsImportingSri(true);
+    setSriImportError(null);
+    setSriImportResult(null);
+
+    try {
+      const res: any = await importSriRecibidosAction(sriRawText);
+      if (res?.success) {
+        setSriImportResult({
+          totalParsed: res.totalParsed || 0,
+          insertedPending: res.insertedPending || 0,
+          insertedLinked: res.insertedLinked || 0,
+          unchanged: res.unchanged || 0,
+          updated: res.updated || 0,
+          skippedNonFactura: res.skippedNonFactura || 0,
+          importedMonths: res.importedMonths || [],
+        });
+        setSriRawText("");
+        setSriFileName("");
+        setSriParsePreview(null);
+        if (sriFileInputRef.current) sriFileInputRef.current.value = "";
+        startTransition(() => {
+          router.refresh();
+        });
+      } else {
+        setSriImportError(res?.error || "Error al importar las facturas del SRI.");
+      }
+    } catch (err: any) {
+      setSriImportError(err?.message || "Error inesperado al importar el archivo SRI.");
+    } finally {
+      setIsImportingSri(false);
+    }
+  };
 
   // Modal 3: Visualizador Lightbox de Comprobante Adjunto
   const [previewReceipt, setPreviewReceipt] = useState<{
@@ -908,13 +979,13 @@ export default function GastosListClient({
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 animate-fadeIn">
           <div className="bg-white rounded-2xl max-w-3xl w-full border border-lilac-200 shadow-xl overflow-hidden flex flex-col max-h-[85vh]">
             {/* Header Modal */}
-            <div className="px-5 py-4 border-b border-lilac-100 flex items-center justify-between bg-gradient-to-r from-lilac-50/70 via-indigo-50/40 to-teal-50/50">
-              <div className="flex items-center gap-2.5">
+            <div className="px-5 py-4 border-b border-lilac-100 flex items-center justify-between gap-2 bg-gradient-to-r from-lilac-50/70 via-indigo-50/40 to-teal-50/50">
+              <div className="flex items-center gap-2.5 min-w-0">
                 <div className="w-9 h-9 rounded-xl bg-lilac-600 text-white flex items-center justify-center shadow-xs shrink-0">
                   <Receipt size={18} />
                 </div>
-                <div>
-                  <h3 className="text-sm font-bold text-ink-950 flex items-center gap-2">
+                <div className="min-w-0">
+                  <h3 className="text-sm font-bold text-ink-950 flex items-center gap-2 flex-wrap">
                     <span>Facturas SRI Recibidas Pendientes</span>
                     <span className="bg-lilac-600 text-white text-[10px] px-2 py-0.5 rounded-full font-black">
                       {pendingCount}
@@ -925,14 +996,163 @@ export default function GastosListClient({
                   </p>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setIsPendingModalOpen(false)}
-                className="p-1.5 text-ink-400 hover:text-ink-700 hover:bg-white rounded-xl transition"
-              >
-                <X size={18} />
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                {canEdit && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowSriUploadPanel((v) => !v);
+                      setSriImportError(null);
+                    }}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                      showSriUploadPanel
+                        ? "bg-lilac-600 text-white border-lilac-600 shadow-xs"
+                        : "bg-white hover:bg-lilac-50 text-lilac-800 border-lilac-300 shadow-2xs"
+                    }`}
+                  >
+                    <Upload size={13} />
+                    <span>{showSriUploadPanel ? "Ocultar carga manual" : "Importar archivo SRI"}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setIsPendingModalOpen(false)}
+                  className="p-1.5 text-ink-400 hover:text-ink-700 hover:bg-white rounded-xl transition"
+                >
+                  <X size={18} />
+                </button>
+              </div>
             </div>
+
+            {/* Panel de Importación Manual desde archivo SRI (.txt / .tsv / .csv) */}
+            {showSriUploadPanel && canEdit && (
+              <div className="px-5 py-3.5 border-b border-lilac-100 bg-lilac-50/40 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-bold text-ink-900">
+                      Cargar reporte manual descargado del portal SRI (.txt / .tsv / .csv)
+                    </p>
+                    <p className="text-[11px] text-ink-500">
+                      Solo agrega documentos nuevos en estado <b>pendiente</b>; los que ya existen iguales no se reemplazan.
+                    </p>
+                  </div>
+                  <div className="shrink-0">
+                    <input
+                      ref={sriFileInputRef}
+                      type="file"
+                      accept=".txt,.tsv,.csv,text/plain,text/tab-separated-values,text/csv"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) handleSriFileSelected(f);
+                      }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => sriFileInputRef.current?.click()}
+                      disabled={isImportingSri}
+                      className="inline-flex items-center gap-1.5 bg-white hover:bg-lilac-100/60 border border-lilac-300 text-lilac-900 px-3 py-1.5 rounded-xl text-xs font-bold shadow-2xs transition cursor-pointer disabled:opacity-50"
+                    >
+                      <Upload size={13} className="text-lilac-600" />
+                      <span>{sriFileName ? "Cambiar archivo" : "Seleccionar archivo SRI"}</span>
+                    </button>
+                  </div>
+                </div>
+
+                {sriImportError && (
+                  <div className="p-2.5 bg-red-50 border border-red-200 text-red-800 text-xs rounded-xl flex items-center gap-2 font-medium">
+                    <AlertCircle size={14} className="text-red-600 shrink-0" />
+                    <span>{sriImportError}</span>
+                  </div>
+                )}
+
+                {sriParsePreview && sriParsePreview.rows.length > 0 && (
+                  <div className="bg-white border border-lilac-200 rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="text-xs space-y-0.5">
+                      <div className="font-bold text-ink-900 flex items-center gap-1.5 flex-wrap">
+                        <FileText size={13} className="text-lilac-600 shrink-0" />
+                        <span className="truncate max-w-[260px]">{sriFileName}</span>
+                        <span className="bg-lilac-100 text-lilac-900 px-2 py-0.5 rounded-full text-[10px] font-black">
+                          {sriParsePreview.rows.length} factura(s)
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-ink-500 flex items-center gap-3 flex-wrap">
+                        <span>
+                          Total acumulado:{" "}
+                          <b className="font-mono text-ink-900">
+                            ${sriParsePreview.rows.reduce((s, r) => s + r.total, 0).toFixed(2)}
+                          </b>
+                        </span>
+                        {sriParsePreview.skippedNonFactura > 0 && (
+                          <span>· {sriParsePreview.skippedNonFactura} otro(s) comprobante(s) omitido(s)</span>
+                        )}
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={handleConfirmSriImport}
+                      disabled={isImportingSri}
+                      className="inline-flex items-center justify-center gap-1.5 bg-lilac-600 hover:bg-lilac-700 disabled:opacity-50 text-white px-4 py-2 rounded-xl text-xs font-bold shadow-xs transition shrink-0 cursor-pointer"
+                    >
+                      {isImportingSri ? (
+                        <>
+                          <Loader2 size={13} className="animate-spin" />
+                          <span>Importando...</span>
+                        </>
+                      ) : (
+                        <>
+                          <CheckCircle2 size={13} />
+                          <span>Confirmar e Importar</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                )}
+
+                {sriImportResult && (
+                  <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-950 text-xs rounded-xl space-y-1.5">
+                    <div className="font-bold flex items-center gap-1.5">
+                      <CheckCircle2 size={14} className="text-emerald-600 shrink-0" />
+                      <span>Importación SRI completada ({sriImportResult.totalParsed} leídas)</span>
+                    </div>
+                    <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-emerald-900">
+                      <span>✅ <b>{sriImportResult.insertedPending}</b> nueva(s) en pendiente</span>
+                      <span>⏭️ <b>{sriImportResult.unchanged}</b> ya existían iguales (sin reemplazar)</span>
+                      {sriImportResult.insertedLinked > 0 && (
+                        <span>🔗 <b>{sriImportResult.insertedLinked}</b> ya registradas en gastos</span>
+                      )}
+                      {sriImportResult.updated > 0 && (
+                        <span>🔄 <b>{sriImportResult.updated}</b> pendiente(s) actualizadas</span>
+                      )}
+                      {sriImportResult.skippedNonFactura > 0 && (
+                        <span>ℹ️ <b>{sriImportResult.skippedNonFactura}</b> de otro tipo omitidas</span>
+                      )}
+                    </div>
+                    {sriImportResult.importedMonths.length > 0 &&
+                      activeMonth !== "all" &&
+                      !sriImportResult.importedMonths.includes(activeMonth) && (
+                        <div className="pt-1 flex items-center gap-2 flex-wrap text-[11px]">
+                          <span className="text-amber-800 font-semibold">
+                            Las facturas importadas pertenecen a otro mes:
+                          </span>
+                          {sriImportResult.importedMonths.map((m) => (
+                            <Link
+                              key={m}
+                              href={`/erp/gastos?month=${m}${activeAreaFilter !== "all" ? `&area=${activeAreaFilter}` : ""}`}
+                              onClick={() => setIsPendingModalOpen(false)}
+                              className="inline-flex items-center gap-1 bg-white border border-emerald-300 text-emerald-900 hover:bg-emerald-100 px-2 py-0.5 rounded-lg font-bold transition"
+                            >
+                              <span>Ir a {m}</span>
+                              <ArrowRight size={11} />
+                            </Link>
+                          ))}
+                        </div>
+                      )}
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Buscador interno */}
             <div className="p-3 border-b border-lilac-100 bg-white">
@@ -998,6 +1218,16 @@ export default function GastosListClient({
                       ? `No hay facturas electrónicas SRI pendientes de registrar para ${monthLabel}.`
                       : "No se encontraron facturas que coincidan con la búsqueda."}
                   </p>
+                  {pendingCount === 0 && canEdit && !showSriUploadPanel && (
+                    <button
+                      type="button"
+                      onClick={() => setShowSriUploadPanel(true)}
+                      className="mt-2 inline-flex items-center gap-1.5 bg-lilac-50 hover:bg-lilac-100 text-lilac-800 border border-lilac-200 px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer"
+                    >
+                      <Upload size={13} />
+                      <span>Cargar archivo manual del SRI (.txt / .csv)</span>
+                    </button>
+                  )}
                 </div>
               )}
             </div>

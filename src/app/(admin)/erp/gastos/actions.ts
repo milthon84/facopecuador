@@ -4,6 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { assertWritePermission } from "@/lib/auth-action";
 import { assertMonthOpen, syncExpenseBankTransaction, syncExpenseJournalEntries } from "@/lib/accounting";
 import { resolveFacturaSriClave, cleanDocNumberOnly, cleanExpenseDescription } from "@/lib/expense-areas";
+import { parseSriRecibidosText, ParsedSriFacturaRow } from "@/lib/sri-recibidos-parser";
 import { revalidatePath } from "next/cache";
 
 export async function linkExpenseToFactura(expenseId: string, claveAcceso: string) {
@@ -469,5 +470,216 @@ export async function recordExpensePaymentAction(paramsOrFormData: FormData | {
   } catch (err: any) {
     console.error("Error en recordExpensePaymentAction:", err);
     return { success: false, error: err?.message || "Error al registrar el pago del gasto" };
+  }
+}
+
+function isSameSriFactura(existing: any, row: ParsedSriFacturaRow): boolean {
+  const normStr = (v: string | null | undefined) => (v || "").trim().replace(/\s+/g, " ");
+  const existingDate = (existing.fecha_emision || "").toString().slice(0, 10);
+  const sameNums =
+    Math.abs((Number(existing.subtotal) || 0) - row.subtotal) < 0.01 &&
+    Math.abs((Number(existing.iva) || 0) - row.iva) < 0.01 &&
+    Math.abs((Number(existing.total) || 0) - row.total) < 0.01;
+
+  return (
+    normStr(existing.ruc_emisor) === normStr(row.ruc_emisor) &&
+    normStr(existing.razon_social) === normStr(row.razon_social) &&
+    normStr(existing.numero_comprobante) === normStr(row.numero_comprobante) &&
+    existingDate === row.fecha_emision &&
+    sameNums
+  );
+}
+
+/**
+ * Importa manualmente el archivo de Comprobantes Recibidos descargado del SRI.
+ * - Si el documento no existe en `facturas_recibidas`, lo inserta con `estado_facop = 'pendiente'`
+ *   (o `'registrado'` si ya existe un gasto enlazado a esa clave de acceso).
+ * - Si ya existe y sus datos son iguales (o ya está registrado/ignorado), NO lo reemplaza ni modifica.
+ */
+export async function importSriRecibidosAction(rawText: string) {
+  try {
+    await assertWritePermission("/erp/gastos");
+    const parsed = parseSriRecibidosText(rawText);
+
+    if (parsed.rows.length === 0) {
+      return {
+        success: false,
+        error:
+          parsed.errors[0] ||
+          (parsed.skippedNonFactura > 0
+            ? `No se encontraron facturas en el archivo (${parsed.skippedNonFactura} comprobante(s) de otro tipo omitidos).`
+            : "No se encontraron facturas válidas para importar."),
+      };
+    }
+
+    const supabase = createAdminClient();
+    const claves = parsed.rows.map((r) => r.clave_acceso);
+
+    // 1. Consultar documentos ya existentes en facturas_recibidas (en lotes de 100)
+    const existingMap = new Map<string, any>();
+    const registeredExpenseByClave = new Map<string, string>();
+    const CHUNK_SIZE = 100;
+
+    for (let i = 0; i < claves.length; i += CHUNK_SIZE) {
+      const chunk = claves.slice(i, i + CHUNK_SIZE);
+
+      const { data: existingRows, error: fetchErr } = await supabase
+        .from("facturas_recibidas")
+        .select("*")
+        .in("clave_acceso", chunk);
+
+      if (fetchErr) {
+        return {
+          success: false,
+          error: `Error consultando facturas_recibidas: ${fetchErr.message}`,
+        };
+      }
+
+      for (const ex of existingRows || []) {
+        if (ex.clave_acceso) existingMap.set(ex.clave_acceso, ex);
+      }
+
+      // Verificar si alguno ya fue registrado manualmente en expenses
+      try {
+        const { data: expByClave } = await supabase
+          .from("expenses")
+          .select("id, factura_recibida_clave_acceso")
+          .eq("status", "registered")
+          .in("factura_recibida_clave_acceso", chunk);
+
+        for (const e of expByClave || []) {
+          if (e.factura_recibida_clave_acceso) {
+            registeredExpenseByClave.set(e.factura_recibida_clave_acceso, e.id);
+          }
+        }
+      } catch {
+        // Columna opcional en entornos antiguos
+      }
+
+      try {
+        const { data: expByAuth } = await supabase
+          .from("expenses")
+          .select("id, authorization_number")
+          .eq("status", "registered")
+          .in("authorization_number", chunk);
+
+        for (const e of expByAuth || []) {
+          if (e.authorization_number && !registeredExpenseByClave.has(e.authorization_number)) {
+            registeredExpenseByClave.set(e.authorization_number, e.id);
+          }
+        }
+      } catch {
+        // Columna opcional en entornos antiguos
+      }
+    }
+
+    const toInsert: Record<string, any>[] = [];
+    const toUpdatePending: { clave_acceso: string; payload: Record<string, any> }[] = [];
+    let insertedPending = 0;
+    let insertedLinked = 0;
+    let unchanged = 0;
+    let updated = 0;
+
+    for (const row of parsed.rows) {
+      const existing = existingMap.get(row.clave_acceso);
+
+      if (existing) {
+        const isPendingInDb = !existing.estado_facop || existing.estado_facop === "pendiente";
+        if (isSameSriFactura(existing, row) || !isPendingInDb) {
+          unchanged++;
+          continue;
+        }
+
+        // Solo actualizar si seguía pendiente y los datos diferían
+        toUpdatePending.push({
+          clave_acceso: row.clave_acceso,
+          payload: {
+            ruc_emisor: row.ruc_emisor || existing.ruc_emisor,
+            razon_social: row.razon_social || existing.razon_social,
+            numero_comprobante: row.numero_comprobante || existing.numero_comprobante,
+            fecha_emision: row.fecha_emision,
+            fecha_autorizacion: row.fecha_autorizacion || existing.fecha_autorizacion || null,
+            subtotal: row.subtotal,
+            iva: row.iva,
+            total: row.total,
+          },
+        });
+        updated++;
+      } else {
+        const matchedExpenseId = registeredExpenseByClave.get(row.clave_acceso) || null;
+        if (matchedExpenseId) {
+          insertedLinked++;
+        } else {
+          insertedPending++;
+        }
+
+        toInsert.push({
+          clave_acceso: row.clave_acceso,
+          ruc_emisor: row.ruc_emisor || null,
+          razon_social: row.razon_social || null,
+          numero_comprobante: row.numero_comprobante || null,
+          fecha_emision: row.fecha_emision,
+          fecha_autorizacion: row.fecha_autorizacion || null,
+          subtotal: row.subtotal,
+          iva: row.iva,
+          total: row.total,
+          estado_facop: matchedExpenseId ? "registrado" : "pendiente",
+          expense_id: matchedExpenseId,
+        });
+      }
+    }
+
+    // 2. Insertar únicamente documentos nuevos en lotes
+    for (let i = 0; i < toInsert.length; i += CHUNK_SIZE) {
+      let chunk = toInsert.slice(i, i + CHUNK_SIZE);
+      let { error: insErr } = await supabase.from("facturas_recibidas").insert(chunk);
+
+      if (insErr && (insErr.message?.includes("expense_id") || insErr.code === "42703" || insErr.code === "PGRST204")) {
+        chunk = chunk.map(({ expense_id: _omitted, ...rest }) => rest);
+        const retry = await supabase.from("facturas_recibidas").insert(chunk);
+        insErr = retry.error;
+      }
+
+      if (insErr) {
+        return {
+          success: false,
+          error: `Error al insertar facturas nuevas del SRI: ${insErr.message}`,
+        };
+      }
+    }
+
+    // 3. Actualizar pendientes existentes solo si tenían diferencias
+    for (const item of toUpdatePending) {
+      await supabase
+        .from("facturas_recibidas")
+        .update(item.payload)
+        .eq("clave_acceso", item.clave_acceso);
+    }
+
+    const importedMonths = Array.from(
+      new Set(parsed.rows.map((r) => r.fecha_emision.slice(0, 7)))
+    ).sort((a, b) => b.localeCompare(a));
+
+    revalidatePath("/erp/gastos");
+    revalidatePath("/erp/gastos/nuevo");
+
+    return {
+      success: true,
+      totalParsed: parsed.rows.length,
+      insertedPending,
+      insertedLinked,
+      unchanged,
+      updated,
+      skippedNonFactura: parsed.skippedNonFactura,
+      invalidRows: parsed.invalidRows,
+      duplicateInFile: parsed.duplicateInFile,
+      importedMonths,
+    };
+  } catch (err: any) {
+    console.error("Error en importSriRecibidosAction:", err);
+    return {
+      success: false,
+      error: err?.message || "Error al importar el archivo de comprobantes del SRI.",
+    };
   }
 }
