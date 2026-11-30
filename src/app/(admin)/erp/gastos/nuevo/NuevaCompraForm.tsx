@@ -567,6 +567,24 @@ export default function NuevaCompraForm({
   const [paymentError, setPaymentError] = useState<string | null>(null);
   const paymentSectionRef = useRef<HTMLDivElement>(null);
 
+  function handleMethodChange(newMethod: string) {
+    setMethod(newMethod);
+    setPaymentError(null);
+    if (newMethod === "efectivo") {
+      const stillValid = finalCajaAccounts.some((a) => a.id === selectedBankId);
+      if (!stillValid) {
+        setSelectedBankId(finalCajaAccounts.length === 1 ? finalCajaAccounts[0].id : "");
+      }
+    } else if (newMethod === "transferencia") {
+      const stillValid = bankAccounts.some((a) => a.id === selectedBankId);
+      if (!stillValid) {
+        setSelectedBankId("");
+      }
+    } else {
+      setSelectedBankId("");
+    }
+  }
+
   // Adjunto independiente de Forma de Pago (Transferencia / Voucher)
   const [paymentFile, setPaymentFile] = useState<File | null>(null);
   const [paymentFilePreview, setPaymentFilePreview] = useState<string | null>(null);
@@ -1538,7 +1556,7 @@ export default function NuevaCompraForm({
                     <button
                       key={m.value}
                       type="button"
-                      onClick={() => setMethod(m.value)}
+                      onClick={() => handleMethodChange(m.value)}
                       className={`px-3 py-1 rounded-lg text-xs font-semibold transition ${
                         method === m.value
                           ? "bg-lilac-600 text-white shadow-xs font-bold"

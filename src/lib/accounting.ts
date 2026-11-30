@@ -227,16 +227,17 @@ async function insertJournalEntry(params: {
  *   Cr.   IVA en Ventas por Pagar                                (iva_amount)   ← solo si hay IVA
  */
 export async function createInvoiceJournalEntry(params: {
-  invoice_id:   string;
-  invoice_date: string;
-  client_name:  string;
-  subtotal_0:   number;
-  subtotal_15:  number;
-  iva_amount:   number;
-  total:        number;
-  billing_area?: "clinica" | "cursos" | "coworking" | "otros" | string | null;
-  user_id?:     string | null;
-  user_email?:  string | null;
+  invoice_id:     string;
+  invoice_date:   string;
+  client_name:    string;
+  invoice_number?: string | null;
+  subtotal_0:     number;
+  subtotal_15:    number;
+  iva_amount:     number;
+  total:          number;
+  billing_area?:  "clinica" | "cursos" | "coworking" | "otros" | string | null;
+  user_id?:       string | null;
+  user_email?:    string | null;
 }) {
   const supabase = createAdminClient();
   const { data: invCheck } = await supabase
@@ -316,9 +317,14 @@ export async function createInvoiceJournalEntry(params: {
     });
   }
 
+  const invNum = params.invoice_number ? ` ${params.invoice_number}` : "";
+  const desc = params.client_name
+    ? `Factura${invNum} — ${params.client_name}`
+    : (params.invoice_number ? `Factura ${params.invoice_number}` : "Factura de Venta");
+
   return insertJournalEntry({
     entry_date:     params.invoice_date,
-    description:    params.client_name ? `Factura — ${params.client_name}` : "Factura de Venta",
+    description:    desc,
     reference_type: "invoice",
     reference_id:   params.invoice_id,
     lines,
@@ -743,6 +749,49 @@ export async function createExpensePaymentJournalEntry(params: {
   });
 }
 
+/**
+ * Sincroniza el movimiento en `bank_transactions` asociado a un gasto:
+ * elimina cualquier egreso previo de ese gasto para evitar duplicados o cuentas obsoletas
+ * y crea el nuevo solo si la forma de pago actual mueve fondos de una cuenta bancaria o caja.
+ */
+export async function syncExpenseBankTransaction(params: {
+  expense_id: string;
+  supplier_name: string;
+  total: number;
+  date: string;
+  payment_method?: string | null;
+  bank_account_id?: string | null;
+  payment_reference?: string | null;
+  status?: string | null;
+}) {
+  const supabase = createAdminClient();
+  await supabase.from("bank_transactions").delete().eq("expense_id", params.expense_id);
+
+  const method = (params.payment_method || "").toLowerCase();
+  const movesFunds =
+    params.status !== "void" &&
+    Boolean(params.bank_account_id) &&
+    method !== "" &&
+    method !== "credito" &&
+    method !== "prestamo_accionistas" &&
+    Number(params.total) > 0;
+
+  if (!movesFunds) return;
+
+  await supabase.from("bank_transactions").insert({
+    account_id: params.bank_account_id,
+    type: "egreso",
+    amount: r2(Number(params.total)),
+    date: params.date,
+    description: `Pago compra: ${params.supplier_name}`,
+    reference: params.payment_reference || null,
+    payment_method: params.payment_method,
+    expense_id: params.expense_id,
+    status: "confirmado",
+    origin: "automatico",
+  });
+}
+
 // ── Sincronizador de Asientos de Gastos (Causación + Pago) ─────────────────
 /**
  * Elimina asientos obsoletos o desincronizados de un gasto y los re-genera fielmente
@@ -846,7 +895,11 @@ export async function syncExpenseJournalEntries(
           .select("bank_name, account_number")
           .eq("id", expense.bank_account_id)
           .maybeSingle();
-        if (bAcc) bankName = `${bAcc.bank_name} (${bAcc.account_number})`;
+        if (bAcc) {
+          bankName = bAcc.account_number
+            ? `${bAcc.bank_name} (${bAcc.account_number})`
+            : bAcc.bank_name;
+        }
       }
 
       await createExpensePaymentJournalEntry({
@@ -939,18 +992,21 @@ export async function syncInvoiceJournalEntries(
   const total = Number(inv.total || 0);
   const issueDate = inv.issue_date || (inv.created_at ? String(inv.created_at).split("T")[0] : new Date().toISOString().split("T")[0]);
 
+  const invNumber = inv.invoice_number || (inv.secuencial ? `001-001-${String(inv.secuencial).padStart(9, "0")}` : null);
+
   // Asiento 1: Devengo / Factura de Venta
   await createInvoiceJournalEntry({
-    invoice_id:   inv.id,
-    invoice_date: issueDate,
-    client_name:  inv.client_name,
-    subtotal_0:   subtotal0,
-    subtotal_15:  subtotal15,
-    iva_amount:   ivaAmount,
+    invoice_id:     inv.id,
+    invoice_date:   issueDate,
+    client_name:    inv.client_name,
+    invoice_number: invNumber,
+    subtotal_0:     subtotal0,
+    subtotal_15:    subtotal15,
+    iva_amount:     ivaAmount,
     total,
-    billing_area: inv.billing_area,
-    user_id:      options?.user_id,
-    user_email:   options?.user_email,
+    billing_area:   inv.billing_area,
+    user_id:        options?.user_id,
+    user_email:     options?.user_email,
   });
 
   // Asiento 2: Cobro / Recaudación

@@ -2,7 +2,7 @@
 
 import { createAdminClient } from "@/lib/supabase/admin";
 import { assertWritePermission } from "@/lib/auth-action";
-import { assertMonthOpen, createExpensePaymentJournalEntry, syncExpenseJournalEntries } from "@/lib/accounting";
+import { assertMonthOpen, syncExpenseBankTransaction, syncExpenseJournalEntries } from "@/lib/accounting";
 import { resolveFacturaSriClave, cleanDocNumberOnly, cleanExpenseDescription } from "@/lib/expense-areas";
 import { revalidatePath } from "next/cache";
 
@@ -433,24 +433,20 @@ export async function recordExpensePaymentAction(paramsOrFormData: FormData | {
       console.warn("Error actualizando forma de pago en gasto:", updateErr);
     }
 
-    // 4. Registrar egreso en bank_transactions si tiene cuenta bancaria/caja
-    if (bank_account_id) {
-      try {
-        await supabase.from("bank_transactions").insert({
-          account_id: bank_account_id,
-          type: "egreso",
-          amount: expense.total,
-          date: payDate,
-          description: `Pago compra: ${expense.supplier_name}`,
-          reference: payment_reference || null,
-          payment_method,
-          expense_id: expense.id,
-          status: "confirmado",
-          origin: "automatico",
-        });
-      } catch (bankErr) {
-        console.warn("No se pudo registrar egreso en bank_transactions:", bankErr);
-      }
+    // 4. Sincronizar movimiento en bank_transactions (elimina egreso previo del gasto si existía y crea el nuevo si aplica)
+    try {
+      await syncExpenseBankTransaction({
+        expense_id: expense.id,
+        supplier_name: expense.supplier_name,
+        total: Number(expense.total || 0),
+        date: payDate,
+        payment_method,
+        bank_account_id: bank_account_id || null,
+        payment_reference: payment_reference || null,
+        status: expense.status,
+      });
+    } catch (bankErr) {
+      console.warn("No se pudo sincronizar egreso en bank_transactions:", bankErr);
     }
 
     // 5. Sincronización completa de asientos contables NIIF (Causación + Pago/Cruce)
@@ -462,6 +458,12 @@ export async function recordExpensePaymentAction(paramsOrFormData: FormData | {
 
     revalidatePath("/erp/gastos");
     revalidatePath(`/erp/gastos/${expense_id}`);
+    revalidatePath(`/erp/gastos/${expense_id}/editar`);
+    revalidatePath("/erp/bancos");
+    revalidatePath("/erp/caja-chica");
+    revalidatePath("/erp/contabilidad");
+    revalidatePath("/erp/contabilidad/mayor");
+    revalidatePath("/erp/contabilidad/balance");
 
     return { success: true, url: `/erp/gastos/${expense_id}` };
   } catch (err: any) {

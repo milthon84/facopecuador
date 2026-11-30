@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import Link from "next/link";
 import { ArrowLeft, Lock } from "lucide-react";
 import { assertPermission, assertWritePermission, getUserRole } from "@/lib/auth-action";
-import { assertMonthOpen, isMonthClosed, createExpenseJournalEntry, createExpensePaymentJournalEntry, syncExpenseJournalEntries } from "@/lib/accounting";
+import { assertMonthOpen, isMonthClosed, syncExpenseBankTransaction, syncExpenseJournalEntries } from "@/lib/accounting";
 import { getExpenseAccountsCatalog, saveSupplierAccountMemory } from "@/lib/expense-accounts-server";
 import NuevaCompraForm from "../../nuevo/NuevaCompraForm";
 import { ExpenseItemRow, FacturaRecibida, parseItemCategoryAndDesc, resolveExpenseItemCategoryDetail } from "@/lib/expense-types";
@@ -24,7 +24,7 @@ async function updateExpense(formData: FormData) {
   const new_expense_date = formData.get("expense_date") as string;
 
   const supabase = createAdminClient();
-  const { data: originalExp } = await supabase.from("expenses").select("expense_date").eq("id", id).single();
+  const { data: originalExp } = await supabase.from("expenses").select("expense_date, status").eq("id", id).single();
 
   if (originalExp?.expense_date) {
     await assertMonthOpen(originalExp.expense_date);
@@ -334,6 +334,22 @@ async function updateExpense(formData: FormData) {
     }
   }
 
+  // Sincronizar movimiento en bank_transactions (bancos / caja chica)
+  try {
+    await syncExpenseBankTransaction({
+      expense_id: id,
+      supplier_name,
+      total,
+      date: new_expense_date,
+      payment_method,
+      bank_account_id: bank_account_id || null,
+      payment_reference: payment_reference || null,
+      status: originalExp?.status || "registered",
+    });
+  } catch (bankSyncErr) {
+    console.warn("No se pudo sincronizar bank_transactions al editar gasto:", bankSyncErr);
+  }
+
   // Sincronizar de forma completa y automática los asientos contables NIIF (Causación y Pago/Cruce)
   try {
     await syncExpenseJournalEntries(id);
@@ -344,7 +360,11 @@ async function updateExpense(formData: FormData) {
   revalidatePath("/erp/gastos");
   revalidatePath(`/erp/gastos/${id}`);
   revalidatePath(`/erp/gastos/${id}/editar`);
+  revalidatePath("/erp/bancos");
+  revalidatePath("/erp/caja-chica");
   revalidatePath("/erp/contabilidad");
+  revalidatePath("/erp/contabilidad/mayor");
+  revalidatePath("/erp/contabilidad/balance");
 
   return { success: true, url: `/erp/gastos/${id}` };
 }

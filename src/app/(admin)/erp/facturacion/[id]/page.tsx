@@ -347,12 +347,13 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
         });
       }
 
+      const invNumStr = invoice.invoice_number ? ` ${invoice.invoice_number}` : "";
       journalEntries.unshift({
         id: "proj-invoice-sale",
         entry_number: invSecNum || undefined,
         entry_code: invEntryCode,
         entry_date: invDate,
-        description: `Factura de Venta (${cxcName}) — ${invoice.client_name}`,
+        description: `Factura${invNumStr} — ${invoice.client_name}`,
         reference_type: "invoice",
         reference_id: invoice.id,
         journal_lines: saleLines,

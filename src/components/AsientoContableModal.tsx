@@ -103,12 +103,13 @@ export function buildInvoiceJournalEntries(invoice: any, linkedCn?: any): Journa
     });
   }
 
+  const invNumStr = invoice.invoice_number ? ` ${invoice.invoice_number}` : "";
   entries.push({
     id: `inv-${invoice.id}-sale`,
     entry_number: invSecNum || undefined,
     entry_code: invEntryCode,
     entry_date: invDate,
-    description: `Factura de Venta (${cxcName}) — ${invoice.client_name}`,
+    description: `Factura${invNumStr} — ${invoice.client_name}`,
     reference_type: "invoice",
     reference_id: invoice.id,
     journal_lines: saleLines,
