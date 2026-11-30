@@ -33,6 +33,7 @@ import {
   resolveFacturaSriClave,
   resolveExpenseAuthorization,
   cleanExpenseDescription,
+  dedupePipeDescription,
   resolveExpenseDocType,
   cleanDocNumberOnly,
   formatExpenseDocNumber,
@@ -208,7 +209,7 @@ export default async function GastoDetailPage({ params }: { params: Promise<{ id
   const docType = resolveExpenseDocType(expense);
   const docTypeInfo = DOC_TYPE_CONFIG[docType] || DOC_TYPE_CONFIG.factura;
 
-  const cleanExpDesc = cleanExpenseDescription(expense.description);
+  const cleanExpDesc = dedupePipeDescription(cleanExpenseDescription(expense.description));
   const cleanDocNum = cleanDocNumberOnly(expense.document_number);
   const defaultSriDesc = linkedFactura
     ? (linkedFactura.razon_social ? `${linkedFactura.razon_social} - Factura #${cleanDocNumberOnly(linkedFactura.numero_comprobante) || "SRI"}` : `Factura #${cleanDocNumberOnly(linkedFactura.numero_comprobante) || "SRI"}`)
@@ -722,7 +723,7 @@ export default async function GastoDetailPage({ params }: { params: Promise<{ id
                 );
 
                 // Resolución de descripción del concepto
-                const cleanExpDesc = cleanExpenseDescription(expense.description);
+                const cleanExpDesc = dedupePipeDescription(cleanExpenseDescription(expense.description));
                 let itDesc = parsed.description?.trim() || "";
 
                 // Limpiar cualquier prefijo residual de "Concepto principal de gasto - " si existiera

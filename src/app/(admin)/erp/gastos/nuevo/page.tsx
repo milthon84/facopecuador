@@ -6,6 +6,7 @@ import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { createExpenseJournalEntry, createExpensePaymentJournalEntry, assertMonthOpen } from "@/lib/accounting";
 import { getExpenseAccountsCatalog, saveSupplierAccountMemory } from "@/lib/expense-accounts-server";
+import { insertExpenseItemsSafe } from "@/lib/expense-items-server";
 import NuevaCompraForm from "./NuevaCompraForm";
 import { assertWritePermission, getUserRole } from "@/lib/auth-action";
 import { FacturaRecibida } from "@/lib/expense-types";
@@ -242,30 +243,12 @@ async function saveExpense(formData: FormData) {
       const parsedItems = JSON.parse(itemsJson);
       if (Array.isArray(parsedItems) && parsedItems.length > 0) {
         parsedItemsList = parsedItems;
-        const itemsToInsert = parsedItems.map((it: any) => ({
-          expense_id: expense.id,
-          description: it.category ? `[${it.category}] ${it.description || "Item de gasto"}` : (it.description || "Item de gasto"),
-          category: it.category || null,
-          account_code: it.account_code || account_code || null,
-          account_name: it.account_name || account_name || null,
-          group_code: it.group_code || group_code || null,
-          group_name: it.group_name || group_name || null,
-          quantity: Number(it.quantity) || 1,
-          unit_price: Number(it.unit_price) || 0,
-          iva_rate: Number(it.iva_rate) || 0,
-          subtotal: Number(it.subtotal) || 0,
-          iva_amount: Number(it.iva_amount) || 0,
-          total: Number(it.total) || 0,
-        }));
-        let { error: itemsErr } = await supabase.from("expense_items").insert(itemsToInsert);
-        if (itemsErr && (itemsErr.message.includes("account_code") || itemsErr.message.includes("group_code") || itemsErr.code === "42703")) {
-          const fallbackItems = itemsToInsert.map(i => {
-            const { account_code, account_name, group_code, group_name, ...rest } = i;
-            return rest;
-          });
-          const retryItems = await supabase.from("expense_items").insert(fallbackItems);
-          itemsErr = retryItems.error;
-        }
+        const { error: itemsErr } = await insertExpenseItemsSafe(supabase, expense.id, parsedItems, {
+          account_code,
+          account_name,
+          group_code,
+          group_name,
+        });
         if (itemsErr) {
           console.warn("No se pudieron registrar las líneas en expense_items:", itemsErr.message);
         }

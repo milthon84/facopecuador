@@ -31,6 +31,7 @@ import {
   cleanDocNumberOnly,
   resolveExpenseAuthorization,
   cleanExpenseDescription,
+  dedupePipeDescription,
 } from "@/lib/expense-areas";
 import { proxyStorageUrl } from "@/lib/storage-proxy";
 import {
@@ -112,6 +113,10 @@ export default function NuevaCompraForm({
       initialData?.factura_recibida_clave_acceso ||
       (initialAuth && initialAuth.length === 49 ? initialAuth : null)
   );
+  const [generalDescription, setGeneralDescription] = useState(
+    () => dedupePipeDescription(cleanExpenseDescription(initialData?.description)) || ""
+  );
+  const [generalDescEdited, setGeneralDescEdited] = useState(false);
 
   // Selector y buscador de facturas recibidas
   const [facturaSearch, setFacturaSearch] = useState("");
@@ -149,24 +154,14 @@ export default function NuevaCompraForm({
   // Líneas de detalle del gasto (Cabecera y Detalle)
   const [items, setItems] = useState<ExpenseItemRow[]>(() => {
     if (initialItems && initialItems.length > 0) {
-      let filteredInitial = initialItems;
-      if (filteredInitial.length > 1) {
-        const firstDesc = cleanExpenseDescription(filteredInitial[0].description).toLowerCase();
-        const allSameDesc = filteredInitial.every(
-          (it) => cleanExpenseDescription(it.description).toLowerCase() === firstDesc
-        );
-        if (allSameDesc) {
-          const item15 = filteredInitial.find((it) => it.iva_rate === 15);
-          filteredInitial = [item15 || filteredInitial[0]];
-        }
-      }
-      return filteredInitial.map((it) => {
+      return initialItems.map((it) => {
         const accCode = it.account_code || defaultAccountCode;
         const mov = allMovements.find((m) => m.code === accCode);
         const grpCode = it.group_code || mov?.group_code || defaultGroupCode;
         const grp = groups.find((g) => g.code === grpCode);
         return {
           ...it,
+          description: dedupePipeDescription(cleanExpenseDescription(it.description)) || "",
           group_code: grpCode,
           group_name: it.group_name || grp?.name || "",
           account_code: accCode,
@@ -183,16 +178,18 @@ export default function NuevaCompraForm({
       const mov = allMovements.find((m) => m.code === accCode);
       const grpCode = initialData.group_code || mov?.group_code || defaultGroupCode;
       const grp = groups.find((g) => g.code === grpCode);
-      const cleanDesc = cleanExpenseDescription(initialData.description);
+      const cleanDesc = dedupePipeDescription(cleanExpenseDescription(initialData.description));
       const hasSriLink = Boolean(
         initialData.factura_recibida_clave_acceso ||
         (initialAuth && initialAuth.length === 49) ||
         (initialFacturaClave && initialFacturaClave.length === 49)
       );
 
-      // Si viene vinculada a factura SRI o si sub0 coincide con sub15 + IVA (bug de duplicación previo),
-      // NO crear dos filas con la misma descripción: conservar únicamente el ítem correspondiente
-      if (hasSriLink || (sub15 > 0 && sub0 > 0 && Math.abs(sub0 - (sub15 + ivaAmt)) < 0.05)) {
+      // Solo colapsar si sub0 coincide exactamente con sub15 + IVA (bug de duplicación previo)
+      // o si viene vinculada a SRI sin desglose mixto (15% + 0%)
+      const isCorruptSub0Duplicate =
+        sub15 > 0 && sub0 > 0 && Math.abs(sub0 - (sub15 + ivaAmt)) < 0.05;
+      if (isCorruptSub0Duplicate || (hasSriLink && !(sub15 > 0 && sub0 > 0))) {
         const is15 = sub15 > 0 || ivaAmt > 0;
         return [
           {
@@ -472,12 +469,19 @@ export default function NuevaCompraForm({
   }
 
   function updateItemRow(id: string, field: keyof ExpenseItemRow, val: any) {
-    setItems((prev) =>
-      prev.map((row) => {
+    setItems((prev) => {
+      const next = prev.map((row) => {
         if (row.id !== id) return row;
         return { ...row, [field]: val };
-      })
-    );
+      });
+      if (field === "iva_rate") {
+        const hasAny15 = next.some((r) => Number(r.iva_rate) === 15);
+        if (!hasAny15) {
+          setCustomIva(null);
+        }
+      }
+      return next;
+    });
   }
 
   function updateItemGroup(id: string, newGroupCode: string) {
@@ -761,11 +765,23 @@ export default function NuevaCompraForm({
           };
         });
 
+      if (validItems.length === 0) {
+        setErrorMsg("Debes ingresar al menos un ítem válido con monto o descripción.");
+        setLoading(false);
+        return;
+      }
+
       formData.set("items_json", JSON.stringify(validItems));
       const itemDescriptions = validItems
         .map((it) => it.description.trim())
         .filter((d) => d && !d.toLowerCase().startsWith("concepto principal"));
-      const mainDescription = itemDescriptions.join(" | ") || (validItems[0]?.description?.trim()) || "";
+      const uniqueItemDescs = Array.from(new Set(itemDescriptions));
+      const derivedFromItems = uniqueItemDescs.join(" | ") || validItems[0]?.description?.trim() || "";
+      const typedGeneralDesc = generalDescription.trim();
+      const mainDescription =
+        generalDescEdited && typedGeneralDesc
+          ? typedGeneralDesc
+          : derivedFromItems || typedGeneralDesc;
       if (mainDescription) {
         formData.set("description", mainDescription);
       }
@@ -1193,7 +1209,11 @@ export default function NuevaCompraForm({
           <label className="text-xs font-semibold text-ink-700">Descripción / Justificación General</label>
           <input
             name="description"
-            defaultValue={cleanExpenseDescription(initialData?.description) || ""}
+            value={generalDescription}
+            onChange={(e) => {
+              setGeneralDescription(e.target.value);
+              setGeneralDescEdited(true);
+            }}
             placeholder="Resumen o justificación del gasto (opcional)"
             className="w-full border border-lilac-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-lilac-400 bg-white text-ink-900"
           />
@@ -1428,6 +1448,16 @@ export default function NuevaCompraForm({
             onChange={onFileInputChange}
             className="hidden"
           />
+
+          {/* Error visible también cerca del botón de guardado */}
+          {errorMsg && (
+            <div className="bg-red-50 border border-red-200 text-red-800 text-xs px-3.5 py-2.5 rounded-xl font-medium flex items-center justify-between">
+              <span>⚠️ {errorMsg}</span>
+              <button type="button" onClick={() => setErrorMsg(null)} className="text-red-500 hover:text-red-700 p-1">
+                <X size={14} />
+              </button>
+            </div>
+          )}
 
           {/* ── Franja de Guardar Gasto (Paso 1: Causación a Cuentas por Pagar) ── */}
           <div className="pt-3 border-t border-lilac-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-lilac-50/40 -mx-4 -mb-4 p-4 rounded-b-2xl">

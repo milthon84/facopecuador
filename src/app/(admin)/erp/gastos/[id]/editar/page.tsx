@@ -6,11 +6,13 @@ import { ArrowLeft, Lock } from "lucide-react";
 import { assertPermission, assertWritePermission, getUserRole } from "@/lib/auth-action";
 import { assertMonthOpen, isMonthClosed, syncExpenseBankTransaction, syncExpenseJournalEntries } from "@/lib/accounting";
 import { getExpenseAccountsCatalog, saveSupplierAccountMemory } from "@/lib/expense-accounts-server";
+import { insertExpenseItemsSafe } from "@/lib/expense-items-server";
 import NuevaCompraForm from "../../nuevo/NuevaCompraForm";
 import { ExpenseItemRow, FacturaRecibida, parseItemCategoryAndDesc, resolveExpenseItemCategoryDetail } from "@/lib/expense-types";
 import {
   cleanDocNumberOnly,
   cleanExpenseDescription,
+  dedupePipeDescription,
   resolveExpenseAuthorization,
   resolveFacturaSriClave,
 } from "@/lib/expense-areas";
@@ -252,39 +254,34 @@ async function updateExpense(formData: FormData) {
   const itemsJson = formData.get("items_json") as string | null;
   let parsedItemsList: any[] = [];
   if (itemsJson) {
+    let parsedItems: any;
     try {
-      const parsedItems = JSON.parse(itemsJson);
-      if (Array.isArray(parsedItems)) {
-        parsedItemsList = parsedItems;
-        await supabase.from("expense_items").delete().eq("expense_id", id);
-        if (parsedItems.length > 0) {
-          const itemsToInsert = parsedItems.map((it: any) => ({
-            expense_id: id,
-            description: it.category ? `[${it.category}] ${it.description || "Item de gasto"}` : (it.description || "Item de gasto"),
-            category: it.category || null,
-            account_code: it.account_code || account_code || null,
-            account_name: it.account_name || account_name || null,
-            group_code: it.group_code || group_code || null,
-            group_name: it.group_name || group_name || null,
-            quantity: Number(it.quantity) || 1,
-            unit_price: Number(it.unit_price) || 0,
-            iva_rate: Number(it.iva_rate) || 0,
-            subtotal: Number(it.subtotal) || 0,
-            iva_amount: Number(it.iva_amount) || 0,
-            total: Number(it.total) || 0,
-          }));
-          let { error: itemsErr } = await supabase.from("expense_items").insert(itemsToInsert);
-          if (itemsErr && (itemsErr.message.includes("account_code") || itemsErr.message.includes("group_code") || itemsErr.code === "42703")) {
-            const fallbackItems = itemsToInsert.map(i => {
-              const { account_code, account_name, group_code, group_name, ...rest } = i;
-              return rest;
-            });
-            await supabase.from("expense_items").insert(fallbackItems);
-          }
+      parsedItems = JSON.parse(itemsJson);
+    } catch (err) {
+      console.warn("Error parseando items_json:", err);
+      return { success: false, error: "Formato inválido en el detalle de ítems." };
+    }
+
+    if (Array.isArray(parsedItems)) {
+      parsedItemsList = parsedItems;
+      const { error: deleteItemsErr } = await supabase.from("expense_items").delete().eq("expense_id", id);
+      if (deleteItemsErr) {
+        console.error("Error eliminando ítems previos:", deleteItemsErr);
+        return { success: false, error: deleteItemsErr.message || "Error al actualizar las líneas del gasto." };
+      }
+
+      if (parsedItems.length > 0) {
+        const { error: itemsErr } = await insertExpenseItemsSafe(supabase, id, parsedItems, {
+          account_code,
+          account_name,
+          group_code,
+          group_name,
+        });
+        if (itemsErr) {
+          console.error("Error guardando expense_items:", itemsErr);
+          return { success: false, error: itemsErr.message || "No se pudieron guardar las líneas de detalle del gasto." };
         }
       }
-    } catch (err) {
-      console.warn("Error actualizando expense_items:", err);
     }
   }
 
@@ -419,7 +416,7 @@ export default async function EditarGastoPage({ params }: { params: Promise<{ id
   const expense = rawExpense as any;
 
   const resolvedAuth = resolveExpenseAuthorization(expense);
-  const cleanDesc = cleanExpenseDescription(expense.description);
+  const cleanDesc = dedupePipeDescription(cleanExpenseDescription(expense.description));
 
   const cleanExpense = {
     ...expense,
@@ -450,13 +447,17 @@ export default async function EditarGastoPage({ params }: { params: Promise<{ id
     }
   }
 
-  // Si existe factura SRI vinculada, corregir subtotales/total si el registro previo quedó duplicado o corrupto
+  // Si existe factura SRI vinculada, corregir subtotales/total solo si el registro previo quedó realmente duplicado/corrupto
   if (linkedFactura) {
     const facSub = Number(linkedFactura.subtotal) || 0;
     const facIva = Number(linkedFactura.iva) || 0;
     const facTot = Number(linkedFactura.total) || Math.round((facSub + facIva) * 100) / 100;
+    const currentSubSum =
+      Math.round(((Number(cleanExpense.subtotal_0) || 0) + (Number(cleanExpense.subtotal_15) || 0)) * 100) / 100;
+    const isCorruptTotal = facTot > 0 && Number(cleanExpense.total) > facTot * 1.05;
+    const isCorruptSubtotals = facSub > 0 && currentSubSum > facSub * 1.05;
 
-    if (facTot > 0 && (cleanExpense.total > facTot * 1.05 || (cleanExpense.subtotal_0 > 0 && cleanExpense.subtotal_15 > 0))) {
+    if (isCorruptTotal || isCorruptSubtotals) {
       cleanExpense.total = facTot;
       cleanExpense.iva_amount = facIva;
       if (facIva > 0) {
@@ -469,18 +470,92 @@ export default async function EditarGastoPage({ params }: { params: Promise<{ id
     }
   }
 
-  // Detección de duplicación de ítems (ej. 2 filas con la misma descripción o que superan el total de la factura)
+  // Solo colapsar ítems si realmente suman más del total esperado (duplicación real de filas, no líneas legítimas con igual descripción)
   const rawTotalAmount = rawItems.reduce((acc, it) => acc + (Number(it.total) || Number(it.subtotal) || 0), 0);
+  const expectedTotal = Number(linkedFactura?.total || cleanExpense.total || 0);
+  const isSumOverExpected = expectedTotal > 0 && rawTotalAmount > expectedTotal * 1.05;
   const hasDuplicateDesc =
     rawItems.length > 1 &&
+    isSumOverExpected &&
     rawItems.every(
-      (it) => cleanExpenseDescription(it.description).toLowerCase() === cleanExpenseDescription(rawItems[0].description).toLowerCase()
+      (it) =>
+        dedupePipeDescription(cleanExpenseDescription(it.description)).toLowerCase() ===
+        dedupePipeDescription(cleanExpenseDescription(rawItems[0].description)).toLowerCase()
     );
 
   let initialItems: ExpenseItemRow[] = [];
 
-  if (linkedFactura && (rawItems.length === 0 || hasDuplicateDesc || (linkedFactura.total && rawTotalAmount > Number(linkedFactura.total) * 1.05))) {
-    // Generar un único ítem limpio correspondiente a la factura SRI
+  if (rawItems.length === 0) {
+    const sub15 = Number(cleanExpense.subtotal_15) || 0;
+    const sub0 = Number(cleanExpense.subtotal_0) || 0;
+    const resolvedCat = expense.category || "";
+    const detail = resolveExpenseItemCategoryDetail(resolvedCat, expense.account_code, expense.account_name);
+    const defaultGrp =
+      expense.group_code ||
+      (detail.accountCode.startsWith("5.2.07") ? "5.2.07" : expense.area === "clinica" ? "5.1.01" : "5.2.05");
+    const defaultGrpName =
+      expense.group_name ||
+      (detail.accountCode.startsWith("5.2.07")
+        ? "Honorarios Externos"
+        : expense.area === "clinica"
+        ? "Insumos y Materiales"
+        : "Gastos Administrativos");
+    const defaultAcc = expense.account_code || detail.accountCode;
+    const defaultAccName = expense.account_name || detail.name;
+
+    if (sub15 > 0 && sub0 > 0) {
+      initialItems = [
+        {
+          id: "split-15",
+          description: cleanDesc || "Bienes / Servicios gravados IVA",
+          category: resolvedCat || detail.name,
+          group_code: defaultGrp,
+          group_name: defaultGrpName,
+          account_code: defaultAcc,
+          account_name: defaultAccName,
+          quantity: 1,
+          unit_price: sub15,
+          iva_rate: 15,
+        },
+        {
+          id: "split-0",
+          description: cleanDesc || "Bienes / Servicios tarifa 0%",
+          category: resolvedCat || detail.name,
+          group_code: defaultGrp,
+          group_name: defaultGrpName,
+          account_code: defaultAcc,
+          account_name: defaultAccName,
+          quantity: 1,
+          unit_price: sub0,
+          iva_rate: 0,
+        },
+      ];
+    } else if (linkedFactura) {
+      const facSub = Number(linkedFactura.subtotal) || 0;
+      const facIva = Number(linkedFactura.iva) || 0;
+      const facTot = Number(linkedFactura.total) || Math.round((facSub + facIva) * 100) / 100;
+      const cleanNum = cleanDocNumberOnly(linkedFactura.numero_comprobante);
+      const sriDesc = linkedFactura.razon_social
+        ? `${linkedFactura.razon_social} - Factura #${cleanNum || "SRI"}`
+        : `Factura #${cleanNum || "SRI"}`;
+
+      initialItems = [
+        {
+          id: "sri-item-1",
+          description: cleanDesc || sriDesc,
+          category: resolvedCat || detail.name,
+          group_code: defaultGrp,
+          group_name: defaultGrpName,
+          account_code: defaultAcc,
+          account_name: defaultAccName,
+          quantity: 1,
+          unit_price: facIva > 0 ? facSub || Math.round((facTot - facIva) * 100) / 100 : facSub || facTot,
+          iva_rate: facIva > 0 ? 15 : 0,
+        },
+      ];
+    }
+  } else if (linkedFactura && (hasDuplicateDesc || (linkedFactura.total && rawTotalAmount > Number(linkedFactura.total) * 1.05))) {
+    // Generar un único ítem limpio solo cuando hubo duplicación real por encima del total de la factura SRI
     const facSub = Number(linkedFactura.subtotal) || 0;
     const facIva = Number(linkedFactura.iva) || 0;
     const facTot = Number(linkedFactura.total) || Math.round((facSub + facIva) * 100) / 100;
@@ -512,7 +587,7 @@ export default async function EditarGastoPage({ params }: { params: Promise<{ id
       },
     ];
   } else if (!linkedFactura && hasDuplicateDesc) {
-    // Si no está la factura vinculada en DB pero hay filas duplicadas con igual descripción
+    // Si no está la factura vinculada en DB pero hubo duplicación real superando el total
     const item15 = rawItems.find((it) => Number(it.iva_rate) === 15);
     const chosen = item15 || rawItems[0];
     const parsed = parseItemCategoryAndDesc(chosen.description);
@@ -525,7 +600,7 @@ export default async function EditarGastoPage({ params }: { params: Promise<{ id
     initialItems = [
       {
         id: chosen.id,
-        description: cleanDesc || cleanExpenseDescription(parsed.description) || "Gasto registrado",
+        description: dedupePipeDescription(cleanExpenseDescription(parsed.description)) || cleanDesc || "Gasto registrado",
         category: resolvedCat || detail.name,
         group_code: chosen.group_code || expense.group_code || null,
         group_name: chosen.group_name || expense.group_name || null,
@@ -545,10 +620,10 @@ export default async function EditarGastoPage({ params }: { params: Promise<{ id
         it.account_code || expense.account_code,
         it.account_name || expense.account_name
       );
-      const itDesc = cleanExpenseDescription(parsed.description);
+      const itDesc = dedupePipeDescription(cleanExpenseDescription(parsed.description));
       return {
         id: it.id,
-        description: (rawItems.length === 1 && cleanDesc) ? cleanDesc : (itDesc || cleanDesc || "Gasto registrado"),
+        description: itDesc || cleanDesc || "Gasto registrado",
         category: resolvedCat || detail.name,
         group_code: it.group_code || expense.group_code || null,
         group_name: it.group_name || expense.group_name || null,

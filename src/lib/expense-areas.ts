@@ -229,6 +229,29 @@ export function cleanExpenseDescription(desc: string | null | undefined): string
 }
 
 /**
+ * Elimina segmentos idénticos concatenados con " | " (por ejemplo "A | A" -> "A")
+ * manteniendo segmentos distintos en su orden original.
+ */
+export function dedupePipeDescription(desc: string | null | undefined): string {
+  if (!desc) return "";
+  const parts = desc
+    .split(/\s*\|\s*/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (parts.length <= 1) return desc.trim();
+  const seen = new Set<string>();
+  const unique: string[] = [];
+  for (const part of parts) {
+    const key = part.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      unique.push(part);
+    }
+  }
+  return unique.join(" | ");
+}
+
+/**
  * Determina el tipo de comprobante de un gasto: "factura" | "nota_venta" | "sin_documento"
  */
 export function resolveExpenseDocType(expense: {
