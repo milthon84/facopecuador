@@ -343,8 +343,91 @@ export default function TeacherDetailClient({
     }
   }
 
+  const APPT_STATUS_BADGES: Record<string, { cls: string; label: string }> = {
+    attended: {
+      cls: "text-emerald-700 bg-emerald-50 border-emerald-200",
+      label: "Atendida",
+    },
+    scheduled: {
+      cls: "text-lilac-700 bg-lilac-50 border-lilac-200",
+      label: "Agendada",
+    },
+    no_show: {
+      cls: "text-amber-700 bg-amber-50 border-amber-200",
+      label: "No asistió",
+    },
+    cancelled: {
+      cls: "text-red-700 bg-red-50 border-red-200",
+      label: "Cancelada",
+    },
+  };
+
+  function renderApptStatusBadge(status: string) {
+    const cfg = APPT_STATUS_BADGES[status];
+    if (!cfg) return null;
+    return (
+      <span className={`inline-block px-2.5 py-0.5 text-[10px] font-bold border rounded-full ${cfg.cls}`}>
+        {cfg.label}
+      </span>
+    );
+  }
+
+  function renderApptBilling(appt: any, align: "left" | "right" = "right") {
+    const inv = appt.invoice;
+    const billed = Number(inv?.total || 0);
+    if (inv && billed > 0) {
+      return (
+        <div className={`space-y-0.5 ${align === "left" ? "text-left" : "text-right"}`}>
+          <div className="font-extrabold text-xs sm:text-sm text-emerald-800">
+            {formatCurrency(billed)}
+          </div>
+          <Link
+            href={`/erp/facturacion/${inv.id}`}
+            className="inline-flex items-center gap-1 text-[10px] text-lilac-700 hover:text-lilac-900 font-mono underline break-all"
+            title="Ver factura electrónica SRI"
+          >
+            <span>#{inv.invoice_number}</span>
+          </Link>
+        </div>
+      );
+    }
+    if (appt.status === "attended") {
+      return (
+        <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold text-amber-700 bg-amber-50 border border-amber-200">
+          Por facturar
+        </span>
+      );
+    }
+    return <span className="text-[11px] text-ink-400 italic">Sin facturar</span>;
+  }
+
+  function renderApptFicha(appt: any, hasFicha: boolean) {
+    if (hasFicha) {
+      return (
+        <Link
+          href={`/erp/citas/${appt.id}/atencion`}
+          className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-lg hover:bg-emerald-100 transition"
+        >
+          <CheckCircle size={12} />
+          <span>Ficha Registrada</span>
+        </Link>
+      );
+    }
+    if (appt.status === "attended") {
+      return (
+        <Link
+          href={`/erp/citas/${appt.id}/atencion`}
+          className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-lg hover:bg-amber-100 transition"
+        >
+          <span>Pendiente de Ficha</span>
+        </Link>
+      );
+    }
+    return <span className="text-[11px] text-ink-400 italic">—</span>;
+  }
+
   return (
-    <div className="max-w-6xl mx-auto pb-12 space-y-6">
+    <div className="max-w-6xl mx-auto pb-12 space-y-5 sm:space-y-6 w-full min-w-0">
       {/* Botón Volver */}
       <Link 
         href="/erp/cursos/profesores" 
@@ -355,9 +438,9 @@ export default function TeacherDetailClient({
       </Link>
 
       {/* Ficha Principal del Especialista & Tarjetas KPI */}
-      <div className="grid md:grid-cols-3 gap-6 items-start">
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-5 sm:gap-6 items-start">
         {/* Columna Izquierda: Ficha de Especialista, Hoja de Vida y Datos Bancarios */}
-        <div className="md:col-span-1 space-y-4">
+        <div className="md:col-span-1 space-y-4 min-w-0">
           <div className="card p-5 bg-white border border-lilac-100 shadow-sm rounded-2xl space-y-4">
             <div className="flex items-center justify-between border-b border-lilac-50 pb-2">
               <span className="text-xs font-bold text-ink-400 uppercase tracking-wider">Ficha de Especialista</span>
@@ -438,21 +521,21 @@ export default function TeacherDetailClient({
 
             <div className="pt-3 border-t border-lilac-50 space-y-2 text-xs text-ink-700">
               {teacher.document_number && (
-                <div className="flex justify-between items-center">
+                <div className="flex flex-wrap justify-between items-center gap-2">
                   <span className="text-ink-400 font-medium">Cédula / RUC:</span>
-                  <span className="font-mono font-semibold text-ink-900 bg-slate-100 px-2 py-0.5 rounded text-[11px]">{teacher.document_number}</span>
+                  <span className="font-mono font-semibold text-ink-900 bg-slate-100 px-2 py-0.5 rounded text-[11px] break-all">{teacher.document_number}</span>
                 </div>
               )}
               {teacher.phone && (
-                <div className="flex justify-between items-center">
+                <div className="flex flex-wrap justify-between items-center gap-2">
                   <span className="text-ink-400 font-medium">Teléfono:</span>
                   <span className="font-semibold text-ink-900">{teacher.phone}</span>
                 </div>
               )}
               {teacher.email && (
-                <div className="flex justify-between items-center">
+                <div className="flex flex-wrap justify-between items-center gap-2">
                   <span className="text-ink-400 font-medium">Correo:</span>
-                  <span className="font-semibold text-lilac-900 underline">{teacher.email}</span>
+                  <span className="font-semibold text-lilac-900 underline break-all text-right">{teacher.email}</span>
                 </div>
               )}
             </div>
@@ -538,24 +621,24 @@ export default function TeacherDetailClient({
             {teacher.bank_name || teacher.bank_account_number ? (
               <div className="space-y-2.5 text-xs">
                 {teacher.bank_name && (
-                  <div className="flex justify-between items-center py-1 border-b border-dashed border-slate-100">
+                  <div className="flex flex-wrap justify-between items-center gap-2 py-1 border-b border-dashed border-slate-100">
                     <span className="text-ink-400 font-medium">Banco:</span>
-                    <span className="font-bold text-ink-900">{teacher.bank_name}</span>
+                    <span className="font-bold text-ink-900 text-right">{teacher.bank_name}</span>
                   </div>
                 )}
                 {teacher.bank_account_type && (
-                  <div className="flex justify-between items-center py-1 border-b border-dashed border-slate-100">
+                  <div className="flex flex-wrap justify-between items-center gap-2 py-1 border-b border-dashed border-slate-100">
                     <span className="text-ink-400 font-medium">Tipo de Cuenta:</span>
-                    <span className="font-medium text-ink-800">
+                    <span className="font-medium text-ink-800 text-right">
                       {teacher.bank_account_type === "Ahorros" ? "Cuenta de Ahorros" : teacher.bank_account_type === "Corriente" ? "Cuenta Corriente" : teacher.bank_account_type}
                     </span>
                   </div>
                 )}
                 {teacher.bank_account_number && (
-                  <div className="flex justify-between items-center py-1 border-b border-dashed border-slate-100">
+                  <div className="flex flex-wrap justify-between items-center gap-2 py-1 border-b border-dashed border-slate-100">
                     <span className="text-ink-400 font-medium">Nº de Cuenta:</span>
-                    <div className="flex items-center gap-1.5">
-                      <span className="font-mono font-bold text-ink-900 text-xs bg-slate-100 px-2 py-0.5 rounded">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="font-mono font-bold text-ink-900 text-xs bg-slate-100 px-2 py-0.5 rounded break-all">
                         {teacher.bank_account_number}
                       </span>
                       <button
@@ -566,7 +649,7 @@ export default function TeacherDetailClient({
                           setTimeout(() => setCopiedAccount(false), 2000);
                         }}
                         title="Copiar número de cuenta"
-                        className="p-1 hover:bg-slate-100 text-ink-500 hover:text-ink-800 rounded transition cursor-pointer"
+                        className="p-1 hover:bg-slate-100 text-ink-500 hover:text-ink-800 rounded transition cursor-pointer shrink-0"
                       >
                         {copiedAccount ? <Check size={13} className="text-emerald-600" /> : <Copy size={13} />}
                       </button>
@@ -574,15 +657,15 @@ export default function TeacherDetailClient({
                   </div>
                 )}
                 {teacher.bank_account_owner && (
-                  <div className="flex justify-between items-center py-1 border-b border-dashed border-slate-100">
+                  <div className="flex flex-wrap justify-between items-center gap-2 py-1 border-b border-dashed border-slate-100">
                     <span className="text-ink-400 font-medium">Titular:</span>
-                    <span className="font-semibold text-ink-800 text-right">{teacher.bank_account_owner}</span>
+                    <span className="font-semibold text-ink-800 text-right break-words">{teacher.bank_account_owner}</span>
                   </div>
                 )}
                 {teacher.bank_account_id && (
-                  <div className="flex justify-between items-center py-1">
+                  <div className="flex flex-wrap justify-between items-center gap-2 py-1">
                     <span className="text-ink-400 font-medium">CI / RUC Titular:</span>
-                    <span className="font-mono font-medium text-ink-800">{teacher.bank_account_id}</span>
+                    <span className="font-mono font-medium text-ink-800 break-all">{teacher.bank_account_id}</span>
                   </div>
                 )}
               </div>
@@ -604,7 +687,7 @@ export default function TeacherDetailClient({
         </div>
 
         {/* Columna Derecha: Indicadores y Sección de Atenciones/Cursos */}
-        <div className="md:col-span-2 space-y-4">
+        <div className="md:col-span-2 space-y-4 min-w-0">
           {/* ── Indicadores Clave: Atenciones, Cursos Asignados, Facturación ── */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             {/* 1. Atenciones */}
@@ -716,27 +799,31 @@ export default function TeacherDetailClient({
               {/* Controles de Rango Personalizado y Botón Exportar */}
               <div className="flex items-center gap-2 flex-wrap">
                 {datePreset !== "all" && (
-                  <div className="flex items-center gap-1.5 text-xs bg-slate-50 border border-lilac-100 px-2 py-1 rounded-xl">
-                    <span className="text-[10px] text-ink-400 font-medium">Desde:</span>
-                    <input
-                      type="date"
-                      value={startDate}
-                      onChange={(e) => {
-                        setStartDate(e.target.value);
-                        setDatePreset("custom");
-                      }}
-                      className="text-xs bg-transparent text-ink-800 font-semibold focus:outline-none"
-                    />
-                    <span className="text-[10px] text-ink-400 font-medium">Hasta:</span>
-                    <input
-                      type="date"
-                      value={endDate}
-                      onChange={(e) => {
-                        setEndDate(e.target.value);
-                        setDatePreset("custom");
-                      }}
-                      className="text-xs bg-transparent text-ink-800 font-semibold focus:outline-none"
-                    />
+                  <div className="flex flex-wrap items-center gap-1.5 text-xs bg-slate-50 border border-lilac-100 px-2.5 py-1.5 rounded-xl w-full sm:w-auto">
+                    <div className="flex items-center gap-1">
+                      <span className="text-[10px] text-ink-400 font-medium">Desde:</span>
+                      <input
+                        type="date"
+                        value={startDate}
+                        onChange={(e) => {
+                          setStartDate(e.target.value);
+                          setDatePreset("custom");
+                        }}
+                        className="text-xs bg-transparent text-ink-800 font-semibold focus:outline-none"
+                      />
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <span className="text-[10px] text-ink-400 font-medium">Hasta:</span>
+                      <input
+                        type="date"
+                        value={endDate}
+                        onChange={(e) => {
+                          setEndDate(e.target.value);
+                          setDatePreset("custom");
+                        }}
+                        className="text-xs bg-transparent text-ink-800 font-semibold focus:outline-none"
+                      />
+                    </div>
                   </div>
                 )}
 
@@ -773,18 +860,18 @@ export default function TeacherDetailClient({
           {/* ── Contenedor de Atenciones y Cursos (Bajo los Indicadores) ── */}
           <div className="bg-white border border-lilac-100 rounded-3xl shadow-sm overflow-hidden">
             {/* Encabezado de Pestañas Integrado */}
-            <div className="flex border-b border-lilac-100 bg-lilac-50/20 px-6 pt-3 gap-2 flex-wrap">
+            <div className="flex border-b border-lilac-100 bg-lilac-50/20 px-3 sm:px-6 pt-3 gap-1.5 sm:gap-2 flex-wrap">
               {/* Pestaña: Atenciones a Pacientes */}
               <button
                 type="button"
                 onClick={() => setActiveTab("atenciones")}
-                className={`flex items-center gap-2 px-5 py-3 font-bold text-xs rounded-t-2xl transition cursor-pointer ${
+                className={`flex items-center gap-1.5 sm:gap-2 px-3 sm:px-5 py-2.5 sm:py-3 font-bold text-xs rounded-t-2xl transition cursor-pointer ${
                   activeTab === "atenciones"
                     ? "bg-white text-teal-800 border-t-2 border-l border-r border-teal-300 shadow-2xs -mb-px"
                     : "text-ink-600 hover:text-ink-900 hover:bg-white/60"
                 }`}
               >
-                <Stethoscope size={16} className={activeTab === "atenciones" ? "text-teal-600" : "text-ink-400"} />
+                <Stethoscope size={15} className={activeTab === "atenciones" ? "text-teal-600" : "text-ink-400"} />
                 <span>Atenciones a Pacientes ({dateFilteredAppointments.length})</span>
               </button>
 
@@ -792,13 +879,13 @@ export default function TeacherDetailClient({
               <button
                 type="button"
                 onClick={() => setActiveTab("cursos")}
-                className={`flex items-center gap-2 px-5 py-3 font-bold text-xs rounded-t-2xl transition cursor-pointer ${
+                className={`flex items-center gap-1.5 sm:gap-2 px-3 sm:px-5 py-2.5 sm:py-3 font-bold text-xs rounded-t-2xl transition cursor-pointer ${
                   activeTab === "cursos"
                     ? "bg-white text-lilac-800 border-t-2 border-l border-r border-lilac-300 shadow-2xs -mb-px"
                     : "text-ink-600 hover:text-ink-900 hover:bg-white/60"
                 }`}
               >
-                <GraduationCap size={16} className={activeTab === "cursos" ? "text-lilac-600" : "text-ink-400"} />
+                <GraduationCap size={15} className={activeTab === "cursos" ? "text-lilac-600" : "text-ink-400"} />
                 <span>Cursos Asignados ({assignedCourses.length})</span>
               </button>
 
@@ -806,19 +893,19 @@ export default function TeacherDetailClient({
               <button
                 type="button"
                 onClick={() => setActiveTab("clases")}
-                className={`flex items-center gap-2 px-5 py-3 font-bold text-xs rounded-t-2xl transition cursor-pointer ${
+                className={`flex items-center gap-1.5 sm:gap-2 px-3 sm:px-5 py-2.5 sm:py-3 font-bold text-xs rounded-t-2xl transition cursor-pointer ${
                   activeTab === "clases"
                     ? "bg-white text-blue-800 border-t-2 border-l border-r border-blue-300 shadow-2xs -mb-px"
                     : "text-ink-600 hover:text-ink-900 hover:bg-white/60"
                 }`}
               >
-                <Calendar size={16} className={activeTab === "clases" ? "text-blue-600" : "text-ink-400"} />
+                <Calendar size={15} className={activeTab === "clases" ? "text-blue-600" : "text-ink-400"} />
                 <span>Clases Dictadas ({totalClassesCount})</span>
               </button>
             </div>
 
         {/* Contenido de la Pestaña Activa */}
-        <div className="p-6">
+        <div className="p-3 sm:p-6">
           {/* TAB 1: ATENCIONES A PACIENTES */}
           {activeTab === "atenciones" && (
             <div className="space-y-4">
@@ -870,7 +957,63 @@ export default function TeacherDetailClient({
                 </div>
               ) : (
                 <div className="border border-lilac-100 rounded-2xl overflow-hidden shadow-2xs">
-                  <div className="overflow-x-auto">
+                  {/* Vista móvil en tarjetas (sin recortes ni scroll horizontal) */}
+                  <div className="md:hidden divide-y divide-lilac-100">
+                    {filteredAppointments.map((appt) => {
+                      const p = Array.isArray(appt.patient) ? appt.patient[0] : appt.patient;
+                      const hasFicha = Array.isArray(appt.dental_consultation)
+                        ? appt.dental_consultation.length > 0
+                        : !!appt.dental_consultation;
+
+                      return (
+                        <div key={appt.id} className="p-3.5 space-y-2.5 bg-white">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="flex items-center gap-1.5 text-xs font-semibold text-ink-900">
+                              <Clock size={13} className="text-teal-600 shrink-0" />
+                              <span>{formatDateTimeES(appt.starts_at)}</span>
+                            </div>
+                            <div className="shrink-0">{renderApptStatusBadge(appt.status)}</div>
+                          </div>
+
+                          <div className="space-y-0.5">
+                            <div className="text-sm font-bold text-ink-950 leading-snug">
+                              {p?.full_name || "Paciente no especificado"}
+                            </div>
+                            {(p?.phone || p?.document_number) && (
+                              <div className="text-[11px] text-ink-500 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                                {p?.phone && <span>{p.phone}</span>}
+                                {p?.document_number && <span>• C.I. {p.document_number}</span>}
+                              </div>
+                            )}
+                            <div className="text-xs text-ink-700 pt-0.5">
+                              {appt.reason || <span className="text-ink-400 italic">Sin motivo especificado</span>}
+                            </div>
+                          </div>
+
+                          <div className="flex items-center justify-between gap-2 bg-emerald-50/40 border border-emerald-100 rounded-xl px-3 py-2">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-800">
+                              Facturación SRI
+                            </span>
+                            <div>{renderApptBilling(appt, "right")}</div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                            <div>{renderApptFicha(appt, hasFicha)}</div>
+                            <Link
+                              href={`/erp/citas/${appt.id}`}
+                              className="inline-flex items-center gap-1 text-xs font-bold text-lilac-700 hover:text-lilac-900 bg-lilac-50 hover:bg-lilac-100 border border-lilac-200 px-2.5 py-1 rounded-xl transition"
+                            >
+                              <span>Ver Cita</span>
+                              <ExternalLink size={11} />
+                            </Link>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* Vista escritorio en tabla */}
+                  <div className="hidden md:block overflow-x-auto">
                     <table className="w-full text-xs">
                       <thead className="bg-lilac-50/60 text-[10px] font-bold text-ink-500 uppercase tracking-wider border-b border-lilac-100">
                         <tr>
@@ -889,9 +1032,6 @@ export default function TeacherDetailClient({
                           const hasFicha = Array.isArray(appt.dental_consultation)
                             ? appt.dental_consultation.length > 0
                             : !!appt.dental_consultation;
-
-                          const inv = appt.invoice;
-                          const billed = Number(inv?.total || 0);
 
                           return (
                             <tr key={appt.id} className="hover:bg-teal-50/20 transition-colors">
@@ -918,70 +1058,15 @@ export default function TeacherDetailClient({
 
                               {/* Facturación en posición destacada */}
                               <td className="px-3.5 py-3 text-right whitespace-nowrap">
-                                {inv && billed > 0 ? (
-                                  <div className="space-y-0.5">
-                                    <div className="font-extrabold text-xs sm:text-sm text-emerald-800">
-                                      {formatCurrency(billed)}
-                                    </div>
-                                    <Link
-                                      href={`/erp/facturacion/${inv.id}`}
-                                      className="inline-flex items-center gap-1 text-[10px] text-lilac-700 hover:text-lilac-900 font-mono underline"
-                                      title="Ver factura electrónica SRI"
-                                    >
-                                      <span>#{inv.invoice_number}</span>
-                                    </Link>
-                                  </div>
-                                ) : appt.status === "attended" ? (
-                                  <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold text-amber-700 bg-amber-50 border border-amber-200">
-                                    Por facturar
-                                  </span>
-                                ) : (
-                                  <span className="text-[11px] text-ink-400 italic">Sin facturar</span>
-                                )}
+                                {renderApptBilling(appt, "right")}
                               </td>
 
                               <td className="px-3.5 py-3 text-center whitespace-nowrap">
-                                {appt.status === "attended" && (
-                                  <span className="inline-block px-2.5 py-0.5 text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-full">
-                                    Atendida
-                                  </span>
-                                )}
-                                {appt.status === "scheduled" && (
-                                  <span className="inline-block px-2.5 py-0.5 text-[10px] font-bold text-lilac-700 bg-lilac-50 border border-lilac-200 rounded-full">
-                                    Agendada
-                                  </span>
-                                )}
-                                {appt.status === "no_show" && (
-                                  <span className="inline-block px-2.5 py-0.5 text-[10px] font-bold text-amber-700 bg-amber-50 border border-amber-200 rounded-full">
-                                    No asistió
-                                  </span>
-                                )}
-                                {appt.status === "cancelled" && (
-                                  <span className="inline-block px-2.5 py-0.5 text-[10px] font-bold text-red-700 bg-red-50 border border-red-200 rounded-full">
-                                    Cancelada
-                                  </span>
-                                )}
+                                {renderApptStatusBadge(appt.status)}
                               </td>
 
                               <td className="px-3.5 py-3 text-center">
-                                {hasFicha ? (
-                                  <Link
-                                    href={`/erp/citas/${appt.id}/atencion`}
-                                    className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-lg hover:bg-emerald-100 transition"
-                                  >
-                                    <CheckCircle size={12} />
-                                    <span>Ficha Registrada</span>
-                                  </Link>
-                                ) : appt.status === "attended" ? (
-                                  <Link
-                                    href={`/erp/citas/${appt.id}/atencion`}
-                                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-lg hover:bg-amber-100 transition"
-                                  >
-                                    <span>Pendiente de Ficha</span>
-                                  </Link>
-                                ) : (
-                                  <span className="text-[11px] text-ink-400 italic">—</span>
-                                )}
+                                {renderApptFicha(appt, hasFicha)}
                               </td>
 
                               <td className="px-3.5 py-3 text-right">
@@ -1078,7 +1163,7 @@ export default function TeacherDetailClient({
               ) : (
                 <div className="border border-lilac-100 rounded-2xl overflow-hidden divide-y divide-lilac-50">
                   {assignedClasses.map((cls: any) => (
-                    <div key={cls.id} className="p-4 flex items-center justify-between hover:bg-lilac-50/10 transition-colors">
+                    <div key={cls.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-lilac-50/10 transition-colors">
                       <div className="space-y-1">
                         <div className="text-xs font-bold text-ink-950 flex items-center gap-2">
                           <span>{cls.title || "Clase Programada"}</span>

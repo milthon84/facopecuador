@@ -55,6 +55,7 @@ import {
 } from "@/lib/expense-areas";
 import { linkExpenseToFactura, deleteOrVoidExpense, importSriRecibidosAction, ignoreSriFacturaAction } from "./actions";
 import { decodeSriFileBytes, parseSriRecibidosText, SriParseResult } from "@/lib/sri-recibidos-parser";
+import StandardModal from "@/components/StandardModal";
 
 const CATEGORY_COLORS: Record<string, string> = {
   // 6 Categorías oficiales
@@ -172,25 +173,59 @@ export default function GastosListClient({
     importedMonths: string[];
   } | null>(null);
   const sriFileInputRef = useRef<HTMLInputElement>(null);
-  const [ignoringClave, setIgnoringClave] = useState<string | null>(null);
   const [dismissedClaves, setDismissedClaves] = useState<Set<string>>(() => new Set());
+  const [confirmAnnulTarget, setConfirmAnnulTarget] = useState<
+    | { type: "ignore_sri"; factura: FacturaRecibida }
+    | { type: "void_expense"; expense: any }
+    | null
+  >(null);
+  const [isAnnuling, setIsAnnuling] = useState(false);
+  const [annulError, setAnnulError] = useState<string | null>(null);
 
-  const handleIgnoreSriFactura = async (fac: FacturaRecibida) => {
-    const label = fac.numero_comprobante ? `#${fac.numero_comprobante}` : fac.clave_acceso;
-    if (!confirm(`¿Marcar la factura ${label} (${fac.razon_social || "Proveedor"}) como anulada/omitida?\nDejará de aparecer en pendientes del SRI.`)) {
+  const openConfirmAnnul = (
+    target: { type: "ignore_sri"; factura: FacturaRecibida } | { type: "void_expense"; expense: any }
+  ) => {
+    setAnnulError(null);
+    setConfirmAnnulTarget(target);
+  };
+
+  const closeConfirmAnnul = () => {
+    if (isAnnuling) return;
+    setConfirmAnnulTarget(null);
+    setAnnulError(null);
+  };
+
+  const handleConfirmAnnul = async () => {
+    if (!confirmAnnulTarget) return;
+    setIsAnnuling(true);
+    setAnnulError(null);
+
+    if (confirmAnnulTarget.type === "ignore_sri") {
+      const clave = confirmAnnulTarget.factura.clave_acceso;
+      setSriImportError(null);
+      const res = await ignoreSriFacturaAction(clave);
+      setIsAnnuling(false);
+      if (res?.success) {
+        setDismissedClaves((prev) => new Set(prev).add(clave));
+        setConfirmAnnulTarget(null);
+        startTransition(() => {
+          router.refresh();
+        });
+      } else {
+        setAnnulError(res?.error || "No se pudo omitir la factura.");
+      }
       return;
     }
-    setIgnoringClave(fac.clave_acceso);
-    setSriImportError(null);
-    const res = await ignoreSriFacturaAction(fac.clave_acceso);
-    setIgnoringClave(null);
+
+    const res = await deleteOrVoidExpense(confirmAnnulTarget.expense.id);
+    setIsAnnuling(false);
     if (res?.success) {
-      setDismissedClaves((prev) => new Set(prev).add(fac.clave_acceso));
+      setConfirmAnnulTarget(null);
       startTransition(() => {
         router.refresh();
       });
     } else {
-      alert(res?.error || "No se pudo omitir la factura.");
+      setAnnulError(res?.error || "No se pudo anular el gasto.");
     }
   };
 
@@ -964,25 +999,12 @@ export default function GastosListClient({
                     {canEdit && (
                       <button
                         type="button"
-                        onClick={async (e) => {
+                        onClick={(e) => {
                           e.preventDefault();
                           e.stopPropagation();
-                          if (
-                            confirm(
-                              `¿Estás seguro de anular/eliminar el gasto de "${exp.supplier_name}" por $${Number(exp.total).toFixed(2)}?\n\nSi tiene una factura SRI vinculada, volverá automáticamente a estar pendiente de registro.`
-                            )
-                          ) {
-                            const res = await deleteOrVoidExpense(exp.id);
-                            if (res.success) {
-                              startTransition(() => {
-                                router.refresh();
-                              });
-                            } else {
-                              alert(res.error || "No se pudo anular el gasto");
-                            }
-                          }
+                          openConfirmAnnul({ type: "void_expense", expense: exp });
                         }}
-                        className="text-ink-300 hover:text-red-600 hover:bg-red-50 p-1.5 rounded-lg transition"
+                        className="text-ink-300 hover:text-red-600 hover:bg-red-50 p-1.5 rounded-lg transition cursor-pointer"
                         title="Eliminar / Anular gasto (si tiene factura SRI vinculada, volverá a pendiente)"
                       >
                         <Trash2 size={14} />
@@ -1222,16 +1244,12 @@ export default function GastosListClient({
                           <div className="flex items-center gap-1.5 shrink-0">
                             <button
                               type="button"
-                              disabled={ignoringClave === fac.clave_acceso}
-                              onClick={() => handleIgnoreSriFactura(fac)}
+                              disabled={isAnnuling}
+                              onClick={() => openConfirmAnnul({ type: "ignore_sri", factura: fac })}
                               className="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-700 hover:text-rose-900 bg-rose-50 hover:bg-rose-100 border border-rose-200 px-2 py-1 rounded-lg transition disabled:opacity-50 cursor-pointer"
                               title="Marcar como anulada u omitida para que no vuelva a aparecer como pendiente"
                             >
-                              {ignoringClave === fac.clave_acceso ? (
-                                <Loader2 size={11} className="animate-spin" />
-                              ) : (
-                                <Trash2 size={11} />
-                              )}
+                              <Trash2 size={11} />
                               <span>Anulada</span>
                             </button>
                             <Link
@@ -1565,6 +1583,100 @@ export default function GastosListClient({
           </div>
         </div>
       )}
+
+      <StandardModal
+        isOpen={Boolean(confirmAnnulTarget)}
+        onClose={closeConfirmAnnul}
+        title={
+          confirmAnnulTarget?.type === "ignore_sri"
+            ? "Marcar Factura como Anulada"
+            : "Anular / Eliminar Gasto"
+        }
+        subtitle={
+          confirmAnnulTarget?.type === "ignore_sri"
+            ? "Omitir comprobante pendiente del SRI"
+            : "Esta acción revertirá el asiento si aplica"
+        }
+        icon={<Trash2 size={18} className="text-rose-600" />}
+        maxWidth="max-w-md"
+        loading={isAnnuling}
+        loadingText="Procesando anulación..."
+        footer={
+          <div className="flex items-center justify-end gap-2.5 w-full">
+            <button
+              type="button"
+              onClick={closeConfirmAnnul}
+              disabled={isAnnuling}
+              className="px-4 py-2 rounded-xl border border-lilac-200 bg-white text-ink-600 hover:bg-lilac-50 text-xs font-semibold transition cursor-pointer disabled:opacity-50"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              onClick={handleConfirmAnnul}
+              disabled={isAnnuling}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold shadow-sm transition cursor-pointer disabled:opacity-50"
+            >
+              {isAnnuling ? <Loader2 size={14} className="animate-spin" /> : <Trash2 size={14} />}
+              <span>
+                {confirmAnnulTarget?.type === "ignore_sri"
+                  ? "Confirmar Anulada"
+                  : "Confirmar Anulación"}
+              </span>
+            </button>
+          </div>
+        }
+      >
+        {confirmAnnulTarget?.type === "ignore_sri" ? (
+          <div className="space-y-3 text-xs text-ink-600">
+            <p className="leading-relaxed">
+              ¿Deseas marcar esta factura del SRI como <span className="font-semibold text-rose-700">anulada/omitida</span>?
+            </p>
+            <div className="rounded-2xl border border-lilac-100 bg-lilac-50/40 p-3 space-y-1">
+              <div className="font-semibold text-ink-900">
+                {confirmAnnulTarget.factura.razon_social || "Proveedor"}
+              </div>
+              <div className="text-ink-500 font-mono">
+                {confirmAnnulTarget.factura.numero_comprobante
+                  ? `Factura #${confirmAnnulTarget.factura.numero_comprobante}`
+                  : confirmAnnulTarget.factura.clave_acceso}
+              </div>
+              <div className="flex items-center justify-between pt-1 border-t border-lilac-100 text-ink-700 font-semibold">
+                <span>RUC: {confirmAnnulTarget.factura.ruc_emisor || "—"}</span>
+                <span>${Number(confirmAnnulTarget.factura.total || 0).toFixed(2)}</span>
+              </div>
+            </div>
+            <p className="text-[11px] text-ink-400">
+              Dejará de aparecer en pendientes del SRI y no volverá a listarse en futuras cargas.
+            </p>
+          </div>
+        ) : confirmAnnulTarget?.type === "void_expense" ? (
+          <div className="space-y-3 text-xs text-ink-600">
+            <p className="leading-relaxed">
+              ¿Estás seguro de anular/eliminar este gasto?
+            </p>
+            <div className="rounded-2xl border border-lilac-100 bg-lilac-50/40 p-3 space-y-1">
+              <div className="font-semibold text-ink-900">
+                {confirmAnnulTarget.expense.supplier_name}
+              </div>
+              <div className="flex items-center justify-between pt-1 border-t border-lilac-100 text-ink-700 font-semibold">
+                <span>Total del gasto</span>
+                <span>${Number(confirmAnnulTarget.expense.total || 0).toFixed(2)}</span>
+              </div>
+            </div>
+            <p className="text-[11px] text-ink-400">
+              Si tiene una factura SRI vinculada, volverá automáticamente a estar pendiente de registro.
+            </p>
+          </div>
+        ) : null}
+
+        {annulError && (
+          <div className="mt-3 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+            <AlertCircle size={15} className="shrink-0 mt-0.5" />
+            <span>{annulError}</span>
+          </div>
+        )}
+      </StandardModal>
     </div>
   );
 }

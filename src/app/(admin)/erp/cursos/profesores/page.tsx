@@ -446,7 +446,7 @@ export default async function ProfesoresPage({
       {/* Barra de Búsqueda y Filtros de Rol */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
         {/* Pestañas de filtro por rol */}
-        <div className="flex items-center gap-1.5 bg-white p-1 rounded-2xl border border-lilac-100 shadow-2xs">
+        <div className="flex flex-wrap items-center gap-1.5 bg-white p-1 rounded-2xl border border-lilac-100 shadow-2xs">
           <Link
             href={`/erp/cursos/profesores?role=all${searchQuery ? `&q=${encodeURIComponent(searchQuery)}` : ""}`}
             className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition ${
