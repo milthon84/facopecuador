@@ -1,6 +1,7 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { redirect } from "next/navigation";
 import { assertPermission, assertWritePermission, hasWritePermission } from "@/lib/auth-action";
+import { createInvoicePaymentJournalEntry } from "@/lib/accounting";
 import { CircleDollarSign, CheckCircle2, Clock, AlertCircle, FileText, Zap } from "lucide-react";
 import Link from "next/link";
 
@@ -26,11 +27,12 @@ async function confirmFullPayment(formData: FormData) {
   const payment_method = (formData.get("payment_method") as string) || "efectivo";
   const comprobante_ref = (formData.get("comprobante_ref") as string)?.trim() || null;
   const today          = new Date().toISOString().split("T")[0];
+  const payment_date   = (formData.get("payment_date") as string) || today;
   const bank_account_id = (formData.get("bank_account_id") as string) || null;
 
   // Insertar pago completo
   await supabase.from("invoice_payments").insert({
-    invoice_id, amount, payment_date: today,
+    invoice_id, amount, payment_date,
     payment_method, bank_account_id: bank_account_id || null,
     reference: comprobante_ref, notes: "Confirmado desde cuentas por cobrar",
   });
@@ -39,12 +41,17 @@ async function confirmFullPayment(formData: FormData) {
   await supabase.from("invoices").update({ payment_status: "paid" }).eq("id", invoice_id);
 
   const { data: inv } = await supabase
-    .from("invoices").select("invoice_number, client_name").eq("id", invoice_id).single();
+    .from("invoices").select("invoice_number, client_name, billing_area").eq("id", invoice_id).single();
 
+  let bankAccountName: string | null = null;
   if (bank_account_id) {
+    const { data: bAcc } = await supabase
+      .from("bank_accounts").select("bank_name, account_number").eq("id", bank_account_id).maybeSingle();
+    if (bAcc) bankAccountName = `${bAcc.bank_name} (${bAcc.account_number})`;
+
     // Transferencia/Tarjeta → cuenta bancaria seleccionada
     await supabase.from("bank_transactions").insert({
-      account_id: bank_account_id, type: "ingreso", amount, date: today,
+      account_id: bank_account_id, type: "ingreso", amount, date: payment_date,
       description: `Cobro Factura ${inv?.invoice_number} — ${inv?.client_name}`,
       reference: comprobante_ref, payment_method,
       invoice_id, status: "confirmado", origin: "automatico",
@@ -56,12 +63,29 @@ async function confirmFullPayment(formData: FormData) {
       .eq("is_caja_general", true).eq("is_active", true).maybeSingle();
     if (cajaGeneral) {
       await supabase.from("bank_transactions").insert({
-        account_id: cajaGeneral.id, type: "ingreso", amount, date: today,
+        account_id: cajaGeneral.id, type: "ingreso", amount, date: payment_date,
         description: `Cobro efectivo Factura ${inv?.invoice_number} — ${inv?.client_name}`,
         payment_method: "efectivo", invoice_id,
         status: "confirmado", origin: "automatico",
       }).then(() => {});
     }
+  }
+
+  // Generar asiento contable de ingreso (ING-) en Libro Diario / Mayor
+  try {
+    await createInvoicePaymentJournalEntry({
+      invoice_id,
+      payment_date,
+      client_name: inv?.client_name || "Cliente",
+      invoice_number: inv?.invoice_number,
+      payment_method,
+      amount,
+      billing_area: inv?.billing_area,
+      bank_account_name: bankAccountName,
+      payment_reference: comprobante_ref,
+    });
+  } catch (accErr) {
+    console.error("Asiento de cobro completo no generado:", accErr);
   }
 
   redirect("/erp/cuentas-por-cobrar");
@@ -85,7 +109,7 @@ async function recordPartialPayment(formData: FormData) {
 
   // Obtener total ya pagado + total de la factura
   const [{ data: invoice }, { data: prevPayments }] = await Promise.all([
-    supabase.from("invoices").select("total, invoice_number, client_name").eq("id", invoice_id).single(),
+    supabase.from("invoices").select("total, invoice_number, client_name, billing_area").eq("id", invoice_id).single(),
     supabase.from("invoice_payments").select("amount").eq("invoice_id", invoice_id),
   ]);
   if (!invoice) throw new Error("Factura no encontrada");
@@ -99,13 +123,47 @@ async function recordPartialPayment(formData: FormData) {
   });
   await supabase.from("invoices").update({ payment_status: newStatus }).eq("id", invoice_id);
 
+  let bankAccountName: string | null = null;
   if (bank_account_id) {
+    const { data: bAcc } = await supabase
+      .from("bank_accounts").select("bank_name, account_number").eq("id", bank_account_id).maybeSingle();
+    if (bAcc) bankAccountName = `${bAcc.bank_name} (${bAcc.account_number})`;
+
     await supabase.from("bank_transactions").insert({
       account_id: bank_account_id, type: "ingreso", amount, date: payment_date,
       description: `Cobro parcial Factura ${invoice.invoice_number} — ${invoice.client_name}`,
       reference: comprobante_ref, payment_method,
       invoice_id, status: "confirmado", origin: "automatico",
     }).then(() => {});
+  } else if (payment_method === "efectivo") {
+    const { data: cajaGeneral } = await supabase
+      .from("bank_accounts").select("id")
+      .eq("is_caja_general", true).eq("is_active", true).maybeSingle();
+    if (cajaGeneral) {
+      await supabase.from("bank_transactions").insert({
+        account_id: cajaGeneral.id, type: "ingreso", amount, date: payment_date,
+        description: `Cobro parcial efectivo Factura ${invoice.invoice_number} — ${invoice.client_name}`,
+        payment_method: "efectivo", invoice_id,
+        status: "confirmado", origin: "automatico",
+      }).then(() => {});
+    }
+  }
+
+  // Generar asiento contable de ingreso (ING-) en Libro Diario / Mayor
+  try {
+    await createInvoicePaymentJournalEntry({
+      invoice_id,
+      payment_date,
+      client_name: invoice.client_name || "Cliente",
+      invoice_number: invoice.invoice_number,
+      payment_method,
+      amount,
+      billing_area: invoice.billing_area,
+      bank_account_name: bankAccountName,
+      payment_reference: comprobante_ref,
+    });
+  } catch (accErr) {
+    console.error("Asiento de abono parcial no generado:", accErr);
   }
 
   redirect("/erp/cuentas-por-cobrar");

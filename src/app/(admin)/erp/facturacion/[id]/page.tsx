@@ -15,7 +15,7 @@ import AsientoContableModal, { JournalEntryItem, JournalLineItem } from "@/compo
 import { formatAsientoCode, formatIngresoCode } from "@/lib/accounting-codes";
 import { getTipoIdentificacion } from "@/lib/sri";
 import { assertPermission, hasWritePermission } from "@/lib/auth-action";
-import { syncInvoiceJournalEntries } from "@/lib/accounting";
+import { syncInvoiceJournalEntries, createInvoicePaymentJournalEntry } from "@/lib/accounting";
 
 export const dynamic = "force-dynamic";
 
@@ -239,7 +239,33 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
     (e) => e.reference_id === existingCreditNote?.id || (e.description && e.description.toLowerCase().includes("nota de crédito"))
   );
 
+  const hasPersistedPaymentEntry = (entries: any[]) =>
+    entries.some(
+      (e) =>
+        e.journal_lines.some(
+          (l: any) =>
+            (l.account_code === "1.1.01.03" ||
+             l.account_code === "1.1.01.02" ||
+             l.account_code === "1.1.01.01" ||
+             l.account_code === "2.1.05.01" ||
+             l.account_code.startsWith("1.1.01") ||
+             l.account_code.startsWith("2.1.05")) &&
+            Number(l.debit) > 0
+        ) ||
+        (e.reference_type === "invoice" &&
+         e.journal_lines.some((l: any) => Number(l.credit) > 0 && l.account_code.startsWith("1.1.02")) &&
+         (e.description.toLowerCase().includes("cobro") ||
+          e.description.toLowerCase().includes("recauda") ||
+          e.description.toLowerCase().includes("liquidac") ||
+          e.description.toLowerCase().includes("pago") ||
+          e.description.toLowerCase().includes("cruce")))
+    );
+
   if (isAuthorized) {
+    const missingPaymentEntry =
+      !hasPersistedPaymentEntry(journalEntries) &&
+      ((payments && payments.length > 0) || (invoice.payment_status === "paid" && Number(invoice.total || 0) > 0));
+
     // Si no hay asientos físicos en journal_entries o falta el asiento de la nota de crédito autorizada, sincronizar
     if (journalEntries.length === 0 || (hasAuthorizedCn && !existingHasCnEntry)) {
       try {
@@ -274,6 +300,91 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
         }
       } catch (syncErr) {
         console.warn("No se pudo auto-sincronizar asiento de factura en detalle:", syncErr);
+      }
+    } else if (missingPaymentEntry) {
+      // Ya existe el asiento de venta (AS-), pero falta persistir el de cobro (ING-) en journal_entries
+      try {
+        const invDateFallback =
+          invoice.issue_date ||
+          (invoice.created_at ? String(invoice.created_at).split("T")[0] : new Date().toISOString().split("T")[0]);
+        if (payments && payments.length > 0) {
+          const bankIds = Array.from(new Set(payments.map((p: any) => p.bank_account_id).filter(Boolean)));
+          const bankNameMap = new Map<string, string>();
+          if (bankIds.length > 0) {
+            const { data: bAccs } = await supabase
+              .from("bank_accounts")
+              .select("id, bank_name, account_number")
+              .in("id", bankIds);
+            for (const b of bAccs || []) bankNameMap.set(b.id, `${b.bank_name} (${b.account_number})`);
+          }
+          for (const p of payments as any[]) {
+            const pAmt = Number(p.amount || 0);
+            if (pAmt <= 0) continue;
+            await createInvoicePaymentJournalEntry({
+              invoice_id: invoice.id,
+              payment_date: p.payment_date || (p.created_at ? String(p.created_at).split("T")[0] : invDateFallback),
+              client_name: invoice.client_name,
+              invoice_number: invoice.invoice_number,
+              payment_method: p.payment_method || invoice.payment_method,
+              amount: pAmt,
+              billing_area: invoice.billing_area || invoice.area,
+              bank_account_name: p.bank_account_id ? (bankNameMap.get(p.bank_account_id) || null) : null,
+              payment_reference: p.reference || invoice.payment_reference,
+            });
+          }
+        } else if (invoice.payment_status === "paid" && Number(invoice.total || 0) > 0) {
+          let bankName: string | null = null;
+          if (invoice.bank_account_id) {
+            const { data: bAcc } = await supabase
+              .from("bank_accounts")
+              .select("bank_name, account_number")
+              .eq("id", invoice.bank_account_id)
+              .maybeSingle();
+            if (bAcc) bankName = `${bAcc.bank_name} (${bAcc.account_number})`;
+          }
+          await createInvoicePaymentJournalEntry({
+            invoice_id: invoice.id,
+            payment_date: invDateFallback,
+            client_name: invoice.client_name,
+            invoice_number: invoice.invoice_number,
+            payment_method: invoice.payment_method,
+            amount: Number(invoice.total),
+            billing_area: invoice.billing_area || invoice.area,
+            bank_account_name: bankName,
+            payment_reference: invoice.payment_reference,
+          });
+        }
+
+        const { data: refreshed } = await supabase
+          .from("journal_entries")
+          .select(`
+            id,
+            entry_number,
+            entry_code,
+            entry_date,
+            description,
+            reference_type,
+            reference_id,
+            status,
+            created_at,
+            journal_lines (
+              id,
+              account_code,
+              account_name,
+              debit,
+              credit,
+              description
+            )
+          `)
+          .in("reference_type", ["invoice", "credit_note", "manual"])
+          .in("reference_id", refIds)
+          .order("created_at", { ascending: true });
+
+        if (refreshed && refreshed.length > 0) {
+          journalEntries = refreshed as any[];
+        }
+      } catch (paySyncErr) {
+        console.warn("No se pudo persistir el asiento de cobro faltante:", paySyncErr);
       }
     }
 
@@ -361,26 +472,7 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
     }
 
     // Verificar si hay cobros/pagos registrados para mostrarlos en el asiento
-    const hasPaymentEntry = journalEntries.some(
-      (e) =>
-        e.journal_lines.some(
-          (l) =>
-            (l.account_code === "1.1.01.03" ||
-             l.account_code === "1.1.01.02" ||
-             l.account_code === "1.1.01.01" ||
-             l.account_code === "2.1.05.01" ||
-             l.account_code.startsWith("1.1.01") ||
-             l.account_code.startsWith("2.1.05")) &&
-            Number(l.debit) > 0
-        ) ||
-        (e.reference_type === "invoice" &&
-         e.journal_lines.some((l) => Number(l.credit) > 0 && l.account_code.startsWith("1.1.02")) &&
-         (e.description.toLowerCase().includes("cobro") ||
-          e.description.toLowerCase().includes("recauda") ||
-          e.description.toLowerCase().includes("liquidac") ||
-          e.description.toLowerCase().includes("pago") ||
-          e.description.toLowerCase().includes("cruce")))
-    );
+    const hasPaymentEntry = hasPersistedPaymentEntry(journalEntries);
 
     if (!hasPaymentEntry) {
       if (payments && payments.length > 0) {

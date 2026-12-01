@@ -1018,6 +1018,18 @@ export async function syncInvoiceJournalEntries(
     .order("payment_date", { ascending: true });
 
   if (dbPayments && dbPayments.length > 0) {
+    const bankIds = Array.from(new Set(dbPayments.map((p: any) => p.bank_account_id).filter(Boolean)));
+    const bankNameMap = new Map<string, string>();
+    if (bankIds.length > 0) {
+      const { data: bAccs } = await supabase
+        .from("bank_accounts")
+        .select("id, bank_name, account_number")
+        .in("id", bankIds);
+      for (const b of bAccs || []) {
+        bankNameMap.set(b.id, `${b.bank_name} (${b.account_number})`);
+      }
+    }
+
     for (const p of dbPayments) {
       const pAmt = Number(p.amount || 0);
       if (pAmt <= 0) continue;
@@ -1029,6 +1041,7 @@ export async function syncInvoiceJournalEntries(
         payment_method:     p.payment_method || inv.payment_method,
         amount:             pAmt,
         billing_area:       inv.billing_area,
+        bank_account_name:  p.bank_account_id ? (bankNameMap.get(p.bank_account_id) || null) : null,
         payment_reference:  p.reference || inv.payment_reference,
         user_id:            options?.user_id,
         user_email:         options?.user_email,
