@@ -496,7 +496,10 @@ export default function LibroMayorClient({
         I: r2(Math.abs(totalGeneralDebe - totalGeneralHaber)),
       });
 
-      const ws = XLSX.utils.json_to_sheet(rows, { skipHeader: true });
+      const ws = XLSX.utils.json_to_sheet(rows, {
+        header: ["A", "B", "C", "D", "E", "F", "G", "H", "I"],
+        skipHeader: true,
+      });
       ws["!cols"] = [
         { wch: 12 }, // Fecha
         { wch: 8 },  // MOD
