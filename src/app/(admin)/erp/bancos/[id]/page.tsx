@@ -93,7 +93,7 @@ export default async function BancoDetailPage({
   const bankAccounts  = (allBanks || []) as { id: string; bank_name: string; account_number: string | null }[];
 
   return (
-    <div className="max-w-4xl mx-auto space-y-6">
+    <div className="max-w-6xl mx-auto space-y-6">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3">
@@ -183,13 +183,13 @@ export default async function BancoDetailPage({
             <table className="w-full text-sm">
               <thead className="bg-lilac-50/50 text-xs text-ink-500 uppercase font-semibold">
                 <tr>
-                  <th className="px-4 py-3 text-left">Fecha</th>
-                  <th className="px-4 py-3 text-left">Descripción / Motivo</th>
-                  <th className="px-4 py-3 text-left">Origen</th>
-                  <th className="px-4 py-3 text-left">Método</th>
-                  <th className="px-4 py-3 text-left">Referencia</th>
-                  <th className="px-4 py-3 text-center">Estado</th>
-                  <th className="px-4 py-3 text-right">Monto</th>
+                  <th className="px-3 py-3 text-left">Fecha</th>
+                  <th className="px-3 py-3 text-center">Tipo</th>
+                  <th className="px-3 py-3 text-left">Descripción / Motivo</th>
+                  <th className="px-3 py-3 text-left">Origen</th>
+                  <th className="px-3 py-3 text-left">Método / Ref.</th>
+                  <th className="px-3 py-3 text-center">Estado</th>
+                  <th className="px-3 py-3 text-right">Monto</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-lilac-50">
@@ -197,10 +197,19 @@ export default async function BancoDetailPage({
                   const isAuto = tx.origin === "automatico" || (!tx.origin && (tx.invoice_id || tx.expense_id));
                   return (
                     <tr key={tx.id} className="hover:bg-lilac-50/20 transition-colors">
-                      <td className="px-4 py-3 text-xs text-ink-500 whitespace-nowrap">
+                      <td className="px-3 py-3 text-xs text-ink-500 whitespace-nowrap">
                         {new Date(tx.date + "T12:00:00").toLocaleDateString("es-EC")}
                       </td>
-                      <td className="px-4 py-3">
+                      <td className="px-3 py-3 text-center whitespace-nowrap">
+                        <span className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                          tx.type === "ingreso"
+                            ? "bg-green-50 text-green-700 border-green-200"
+                            : "bg-red-50 text-red-700 border-red-200"
+                        }`}>
+                          {tx.type === "ingreso" ? "Ingreso" : "Egreso"}
+                        </span>
+                      </td>
+                      <td className="px-3 py-3">
                         <p className="font-medium text-ink-800 leading-tight text-sm">{tx.description}</p>
                         {tx.categoria && !tx.invoices && !tx.expenses && (
                           <span className="text-[11px] text-ink-400">{tx.categoria}</span>
@@ -219,7 +228,7 @@ export default async function BancoDetailPage({
                           </Link>
                         )}
                       </td>
-                      <td className="px-4 py-3">
+                      <td className="px-3 py-3 whitespace-nowrap">
                         <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${
                           isAuto
                             ? "bg-lilac-50 text-lilac-700 border-lilac-200"
@@ -228,13 +237,13 @@ export default async function BancoDetailPage({
                           {isAuto ? "⚡ Automático" : "✏ Manual"}
                         </span>
                       </td>
-                      <td className="px-4 py-3 text-xs text-ink-500">
-                        {PAYMENT_LABELS[tx.payment_method] ?? tx.payment_method}
+                      <td className="px-3 py-3 text-xs text-ink-500 whitespace-nowrap">
+                        <div>{PAYMENT_LABELS[tx.payment_method] ?? tx.payment_method}</div>
+                        {tx.reference && (
+                          <div className="text-[11px] text-ink-400 font-mono">{tx.reference}</div>
+                        )}
                       </td>
-                      <td className="px-4 py-3 text-xs text-ink-400 font-mono">
-                        {tx.reference ?? "—"}
-                      </td>
-                      <td className="px-4 py-3 text-center">
+                      <td className="px-3 py-3 text-center whitespace-nowrap">
                         <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
                           tx.status === "confirmado"
                             ? "bg-green-100 text-green-700"
@@ -243,7 +252,7 @@ export default async function BancoDetailPage({
                           {tx.status === "confirmado" ? "Confirmado" : "Pendiente"}
                         </span>
                       </td>
-                      <td className="px-4 py-3 text-right font-bold tabular-nums">
+                      <td className="px-3 py-3 text-right font-bold tabular-nums whitespace-nowrap">
                         <span className={tx.type === "ingreso" ? "text-green-700" : "text-red-600"}>
                           {tx.type === "ingreso" ? "+" : "−"}${tx.amount.toFixed(2)}
                         </span>
