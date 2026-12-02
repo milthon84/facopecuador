@@ -1,7 +1,7 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { notFound } from "next/navigation";
 import { assertPermission, hasWritePermission } from "@/lib/auth-action";
-import { ArrowLeft, TrendingUp, TrendingDown, Building2 } from "lucide-react";
+import { ArrowLeft, TrendingUp, TrendingDown, Building2, FileSpreadsheet } from "lucide-react";
 import Link from "next/link";
 import NuevoMovimientoBancoModal from "@/components/NuevoMovimientoBancoModal";
 import DepositarCajaModal from "@/components/DepositarCajaModal";
@@ -119,6 +119,13 @@ export default async function BancoDetailPage({
               <DepositarCajaModal cajaId={id} bankAccounts={bankAccounts} />
             ) : (
               <>
+                <Link
+                  href={`/erp/bancos/${id}/conciliacion`}
+                  className="inline-flex items-center gap-1.5 text-xs font-bold text-lilac-700 bg-lilac-50 hover:bg-lilac-100 border border-lilac-200 px-3 py-2 rounded-xl transition-colors"
+                >
+                  <FileSpreadsheet size={14} />
+                  <span>Conciliar CSV</span>
+                </Link>
                 <NuevoMovimientoBancoModal accountId={id} defaultType="ingreso" categorias={CATEGORIAS_MANUAL} />
                 <NuevoMovimientoBancoModal accountId={id} defaultType="egreso" categorias={CATEGORIAS_MANUAL} />
               </>
