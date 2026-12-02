@@ -3,7 +3,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { generarClaveAcceso, generarXMLFactura, SRIInvoiceData, getTipoIdentificacion } from "@/lib/sri";
 import { signXMLWithP12 } from "@/lib/sri-sign";
 import { enviarYAutorizar } from "@/lib/sri-wsdl";
-import { syncInvoiceJournalEntries, assertMonthOpen } from "@/lib/accounting";
+import { syncInvoiceJournalEntries, assertMonthOpen, formatPaymentRefTag } from "@/lib/accounting";
 import crypto from "crypto";
 import { getSessionUser } from "@/lib/supabase/auth";
 import { ecuadorDateOf } from "@/lib/ecuador-time";
@@ -448,13 +448,14 @@ export async function POST(req: Request) {
 
       if (bank_account_id) {
         // Transferencia/Tarjeta → registra en la cuenta bancaria seleccionada
+        const refTag = formatPaymentRefTag(payment_method, payment_reference, card_voucher);
         try {
           await supabase.from("bank_transactions").insert({
             account_id:     bank_account_id,
             type:           "ingreso",
             amount:         importeTotal,
             date:           today,
-            description:    `Factura ${invoiceNumber} — ${client_name}`,
+            description:    `Factura ${invoiceNumber} — ${client_name}${refTag ? ` (${refTag})` : ""}`,
             reference:      payment_reference || claveAcceso.slice(-8),
             payment_method,
             invoice_id:     invoice.id,

@@ -11,11 +11,12 @@ import AnularFacturaButton from "@/components/AnularFacturaButton";
 import EmitirNotaCreditoModal from "@/components/EmitirNotaCreditoModal";
 import SyncNotaCreditoButton from "@/components/SyncNotaCreditoButton";
 import InvoicePhotosSection, { InvoicePhoto } from "@/components/InvoicePhotosSection";
+import InvoicePaymentRefEditor from "@/components/InvoicePaymentRefEditor";
 import AsientoContableModal, { JournalEntryItem, JournalLineItem } from "@/components/AsientoContableModal";
 import { formatAsientoCode, formatIngresoCode } from "@/lib/accounting-codes";
 import { getTipoIdentificacion } from "@/lib/sri";
 import { assertPermission, hasWritePermission } from "@/lib/auth-action";
-import { syncInvoiceJournalEntries, createInvoicePaymentJournalEntry } from "@/lib/accounting";
+import { syncInvoiceJournalEntries, createInvoicePaymentJournalEntry, formatPaymentRefTag } from "@/lib/accounting";
 
 export const dynamic = "force-dynamic";
 
@@ -484,13 +485,14 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
           const isPrestamo = pMethod.includes("prestamo") || pMethod.includes("accionista");
           const payCode = isEfectivo ? "1.1.01.01" : isPrestamo ? "2.1.05.01" : "1.1.01.03";
           const payName = isEfectivo ? "Caja General" : isPrestamo ? "Préstamos Accionistas por Pagar" : "Bancos Cuentas Corrientes y Ahorros";
+          const refTag = formatPaymentRefTag(p.payment_method || invoice.payment_method, p.reference || invoice.payment_reference, invoice.card_voucher);
 
           journalEntries.push({
             id: `proj-pay-${p.id || idx}`,
             entry_number: invSecNum || undefined,
             entry_code: invIngCode,
             entry_date: pDate,
-            description: `Cobro Factura ${invoice.invoice_number || ""} (${isEfectivo ? "Caja General" : isPrestamo ? "Préstamos Accionistas" : p.payment_method || "Cobro"})`,
+            description: `Cobro Factura ${invoice.invoice_number || ""} (${isEfectivo ? "Caja General" : isPrestamo ? "Préstamos Accionistas" : p.payment_method || "Cobro"})${refTag ? ` · ${refTag}` : ""}`,
             reference_type: "invoice",
             reference_id: invoice.id,
             journal_lines: [
@@ -516,13 +518,14 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
         const isPrestamo = pMethod.includes("prestamo") || pMethod.includes("accionista");
         const payCode = isEfectivo ? "1.1.01.01" : isPrestamo ? "2.1.05.01" : "1.1.01.03";
         const payName = isEfectivo ? "Caja General" : isPrestamo ? "Préstamos Accionistas por Pagar" : "Bancos Cuentas Corrientes y Ahorros";
+        const refTag = formatPaymentRefTag(invoice.payment_method, invoice.payment_reference, invoice.card_voucher);
 
         journalEntries.push({
           id: "proj-pay-full",
           entry_number: invSecNum || undefined,
           entry_code: invIngCode,
           entry_date: invDate,
-          description: `Cobro Total Factura ${invoice.invoice_number || ""} (${isEfectivo ? "Caja General" : isPrestamo ? "Préstamos Accionistas" : "Bancos"})`,
+          description: `Cobro Total Factura ${invoice.invoice_number || ""} (${isEfectivo ? "Caja General" : isPrestamo ? "Préstamos Accionistas" : "Bancos"})${refTag ? ` · ${refTag}` : ""}`,
           reference_type: "invoice",
           reference_id: invoice.id,
           journal_lines: [
@@ -902,32 +905,48 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
           </div>
 
           {/* Fila Integrada: Forma de Pago Registrada + Botón/Mini-Imagen de Comprobante */}
-          {invoice.payment_method && (
-            <div className="pt-3 border-t border-lilac-50 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-lilac-50/20 p-3 rounded-xl border border-lilac-100">
-              <div>
-                <span className="text-[10px] text-ink-400 uppercase tracking-wide font-extrabold block">Forma de Pago Registrada</span>
-                <p className="text-sm font-bold text-ink-950 flex items-center gap-1.5 flex-wrap mt-0.5">
-                  <CreditCard size={14} className="text-lilac-700" />
-                  <span>{PAYMENT_METHOD_LABELS[invoice.payment_method] ?? invoice.payment_method}</span>
-                  {invoice.card_type && <span className="text-lilac-800 font-extrabold text-xs">({invoice.card_type})</span>}
-                  {invoice.card_voucher && <span className="text-ink-700 font-mono text-xs font-bold bg-white border border-lilac-200 px-2 py-0.5 rounded-md">Voucher: {invoice.card_voucher}</span>}
-                  {invoice.card_lote && <span className="text-ink-700 font-mono text-xs font-bold bg-white border border-lilac-200 px-2 py-0.5 rounded-md">Lote: {invoice.card_lote}</span>}
-                  {invoice.payment_reference && !invoice.card_voucher && !invoice.payment_reference.startsWith("http") && <span className="text-ink-700 font-mono text-xs font-bold bg-white border border-lilac-200 px-2 py-0.5 rounded-md">Ref: {invoice.payment_reference}</span>}
-                </p>
-              </div>
+          {invoice.payment_method && (() => {
+            const cleanInvoiceRef =
+              invoice.payment_reference &&
+              !invoice.payment_reference.startsWith("http://") &&
+              !invoice.payment_reference.startsWith("https://")
+                ? invoice.payment_reference
+                : null;
+            const fallbackPaymentRef =
+              (payments || []).find(
+                (p: any) =>
+                  p.reference &&
+                  !String(p.reference).startsWith("http://") &&
+                  !String(p.reference).startsWith("https://")
+              )?.reference || null;
+            const effectivePaymentRef = cleanInvoiceRef || fallbackPaymentRef;
 
-              {/* Botón o Mini Imagen de Comprobante directo en la misma línea de Forma de Pago */}
-              <div className="shrink-0">
-                <InvoicePhotosSection
+            return (
+              <div className="pt-3 border-t border-lilac-50 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-lilac-50/20 p-3 rounded-xl border border-lilac-100">
+                <InvoicePaymentRefEditor
                   invoiceId={invoice.id}
-                  initialPhotos={allPhotos}
-                  canModify={canEdit}
-                  isLocked={isInvoiceLocked}
-                  variant="inline"
+                  paymentMethod={invoice.payment_method}
+                  paymentMethodLabel={PAYMENT_METHOD_LABELS[invoice.payment_method] ?? invoice.payment_method}
+                  initialPaymentReference={effectivePaymentRef}
+                  initialCardType={invoice.card_type || null}
+                  initialCardLote={invoice.card_lote || null}
+                  initialCardVoucher={invoice.card_voucher || null}
+                  canEdit={canEdit}
                 />
+
+                {/* Botón o Mini Imagen de Comprobante directo en la misma línea de Forma de Pago */}
+                <div className="shrink-0">
+                  <InvoicePhotosSection
+                    invoiceId={invoice.id}
+                    initialPhotos={allPhotos}
+                    canModify={canEdit}
+                    isLocked={isInvoiceLocked}
+                    variant="inline"
+                  />
+                </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
         </div>
 
         {/* ── Ítems ──────────────────────────────────────────────── */}

@@ -66,6 +66,11 @@ export default function FacturacionClient({
       const clave = (inv.sri_access_key || "").toLowerCase();
       const total = String(inv.total || "");
       const status = (inv.sri_status || "").toLowerCase();
+      const payRef =
+        inv.payment_reference && !String(inv.payment_reference).startsWith("http")
+          ? String(inv.payment_reference).toLowerCase()
+          : "";
+      const voucher = (inv.card_voucher || "").toLowerCase();
 
       const linkedCn = invoiceToCreditNoteMap.get(inv.id);
       const cnNum = (linkedCn?.credit_note_number || "").toLowerCase();
@@ -77,6 +82,8 @@ export default function FacturacionClient({
         clave.includes(q) ||
         total.includes(q) ||
         status.includes(q) ||
+        payRef.includes(q) ||
+        voucher.includes(q) ||
         cnNum.includes(q)
       );
     });
@@ -366,6 +373,20 @@ export default function FacturacionClient({
                           <Link href={`/erp/facturacion/${inv.id}`} className="block">
                             <div className="font-medium text-ink-900">{inv.client_name}</div>
                             <div className="text-xs text-ink-500 mt-0.5 font-mono">{inv.client_document}</div>
+                            {(inv.payment_method === "transferencia" || inv.payment_method === "tarjeta_credito") && (() => {
+                              const voucher = inv.card_voucher;
+                              const ref =
+                                inv.payment_reference && !String(inv.payment_reference).startsWith("http")
+                                  ? inv.payment_reference
+                                  : null;
+                              const num = inv.payment_method === "tarjeta_credito" ? (voucher || ref) : ref;
+                              if (!num) return null;
+                              return (
+                                <div className="text-[10px] font-mono font-semibold text-lilac-700 mt-0.5">
+                                  {inv.payment_method === "tarjeta_credito" ? `Voucher: ${num}` : `Comp: ${num}`}
+                                </div>
+                              );
+                            })()}
                           </Link>
                         </td>
                         <td className="px-5 py-3.5 text-ink-600 text-xs">

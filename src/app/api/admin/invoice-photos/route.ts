@@ -74,7 +74,7 @@ export async function POST(req: Request) {
     const { data: urlData } = supabase.storage.from("invoice-photos").getPublicUrl(fileName);
     const imageUrl = urlData.publicUrl;
 
-    // 3. Guardar en invoice_photos y respaldar en invoices
+    // 3. Guardar en invoice_photos
     let insertedPhoto: any = null;
     const { data: inserted, error: insertError } = await supabase
       .from("invoice_photos")
@@ -88,7 +88,7 @@ export async function POST(req: Request) {
       .single();
 
     if (insertError) {
-      console.warn("No se pudo insertar en invoice_photos, actualizando invoices directamente:", insertError.message);
+      console.warn("No se pudo insertar en invoice_photos:", insertError.message);
       insertedPhoto = {
         id: `inv-img-${Date.now()}`,
         invoice_id: invoiceId,
@@ -99,16 +99,6 @@ export async function POST(req: Request) {
       };
     } else {
       insertedPhoto = inserted;
-    }
-
-    // Respaldar referencia en la tabla invoices si está vacía
-    try {
-      const { data: currentInv } = await supabase.from("invoices").select("payment_reference").eq("id", invoiceId).maybeSingle();
-      if (!currentInv?.payment_reference) {
-        await supabase.from("invoices").update({ payment_reference: imageUrl }).eq("id", invoiceId);
-      }
-    } catch (uErr) {
-      console.warn("No se pudo actualizar payment_reference en invoices:", uErr);
     }
 
     try {

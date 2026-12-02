@@ -815,7 +815,7 @@ export default function NewInvoiceForm({
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-xs font-semibold text-ink-700">N° Referencia</label>
+                  <label className="text-xs font-semibold text-ink-700">N° Comprobante / Referencia</label>
                   <input type="text" value={paymentReference}
                     onChange={e => { setPaymentReference(e.target.value); setFormErrors(p => ({ ...p, paymentReference: "" })); }}
                     placeholder="TRF-001234 (Opcional)"

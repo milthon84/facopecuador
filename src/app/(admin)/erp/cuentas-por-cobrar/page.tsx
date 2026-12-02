@@ -1,7 +1,7 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { redirect } from "next/navigation";
 import { assertPermission, assertWritePermission, hasWritePermission } from "@/lib/auth-action";
-import { createInvoicePaymentJournalEntry } from "@/lib/accounting";
+import { createInvoicePaymentJournalEntry, formatPaymentRefTag } from "@/lib/accounting";
 import { CircleDollarSign, CheckCircle2, Clock, AlertCircle, FileText, Zap } from "lucide-react";
 import Link from "next/link";
 
@@ -37,11 +37,15 @@ async function confirmFullPayment(formData: FormData) {
     reference: comprobante_ref, notes: "Confirmado desde cuentas por cobrar",
   });
 
-  // Marcar factura como pagada
-  await supabase.from("invoices").update({ payment_status: "paid" }).eq("id", invoice_id);
-
   const { data: inv } = await supabase
-    .from("invoices").select("invoice_number, client_name, billing_area").eq("id", invoice_id).single();
+    .from("invoices").select("invoice_number, client_name, billing_area, payment_reference").eq("id", invoice_id).single();
+
+  // Marcar factura como pagada (y respaldar número de comprobante si no tiene uno)
+  const invUpdate: Record<string, string> = { payment_status: "paid" };
+  if (comprobante_ref && (!inv?.payment_reference || inv.payment_reference.startsWith("http"))) {
+    invUpdate.payment_reference = comprobante_ref;
+  }
+  await supabase.from("invoices").update(invUpdate).eq("id", invoice_id);
 
   let bankAccountName: string | null = null;
   if (bank_account_id) {
@@ -50,9 +54,10 @@ async function confirmFullPayment(formData: FormData) {
     if (bAcc) bankAccountName = `${bAcc.bank_name} (${bAcc.account_number})`;
 
     // Transferencia/Tarjeta → cuenta bancaria seleccionada
+    const refTag = formatPaymentRefTag(payment_method, comprobante_ref, null);
     await supabase.from("bank_transactions").insert({
       account_id: bank_account_id, type: "ingreso", amount, date: payment_date,
-      description: `Cobro Factura ${inv?.invoice_number} — ${inv?.client_name}`,
+      description: `Cobro Factura ${inv?.invoice_number} — ${inv?.client_name}${refTag ? ` (${refTag})` : ""}`,
       reference: comprobante_ref, payment_method,
       invoice_id, status: "confirmado", origin: "automatico",
     }).then(() => {});
@@ -109,7 +114,7 @@ async function recordPartialPayment(formData: FormData) {
 
   // Obtener total ya pagado + total de la factura
   const [{ data: invoice }, { data: prevPayments }] = await Promise.all([
-    supabase.from("invoices").select("total, invoice_number, client_name, billing_area").eq("id", invoice_id).single(),
+    supabase.from("invoices").select("total, invoice_number, client_name, billing_area, payment_reference").eq("id", invoice_id).single(),
     supabase.from("invoice_payments").select("amount").eq("invoice_id", invoice_id),
   ]);
   if (!invoice) throw new Error("Factura no encontrada");
@@ -121,7 +126,11 @@ async function recordPartialPayment(formData: FormData) {
     invoice_id, amount, payment_date, payment_method,
     bank_account_id: bank_account_id || null, reference: comprobante_ref,
   });
-  await supabase.from("invoices").update({ payment_status: newStatus }).eq("id", invoice_id);
+  const partialInvUpdate: Record<string, string> = { payment_status: newStatus };
+  if (comprobante_ref && (!invoice.payment_reference || invoice.payment_reference.startsWith("http"))) {
+    partialInvUpdate.payment_reference = comprobante_ref;
+  }
+  await supabase.from("invoices").update(partialInvUpdate).eq("id", invoice_id);
 
   let bankAccountName: string | null = null;
   if (bank_account_id) {
@@ -129,9 +138,10 @@ async function recordPartialPayment(formData: FormData) {
       .from("bank_accounts").select("bank_name, account_number").eq("id", bank_account_id).maybeSingle();
     if (bAcc) bankAccountName = `${bAcc.bank_name} (${bAcc.account_number})`;
 
+    const refTag = formatPaymentRefTag(payment_method, comprobante_ref, null);
     await supabase.from("bank_transactions").insert({
       account_id: bank_account_id, type: "ingreso", amount, date: payment_date,
-      description: `Cobro parcial Factura ${invoice.invoice_number} — ${invoice.client_name}`,
+      description: `Cobro parcial Factura ${invoice.invoice_number} — ${invoice.client_name}${refTag ? ` (${refTag})` : ""}`,
       reference: comprobante_ref, payment_method,
       invoice_id, status: "confirmado", origin: "automatico",
     }).then(() => {});

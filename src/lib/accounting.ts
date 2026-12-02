@@ -339,6 +339,34 @@ export async function createInvoiceJournalEntry(params: {
  *   Dr. Bancos / Caja General         (total cobrado)
  *   Cr.   Cuentas por Cobrar Clientes (total cobrado)
  */
+/**
+ * Formatea una etiqueta corta de referencia o voucher para incluirla en el concepto de movimientos.
+ * Ignora URLs almacenadas accidentalmente en payment_reference.
+ */
+export function formatPaymentRefTag(
+  paymentMethod?: string | null,
+  paymentReference?: string | null,
+  cardVoucher?: string | null
+): string | null {
+  const cleanRef =
+    paymentReference &&
+    !paymentReference.startsWith("http://") &&
+    !paymentReference.startsWith("https://")
+      ? paymentReference.trim()
+      : "";
+  const cleanVoucher = cardVoucher ? cardVoucher.trim() : "";
+  const pm = (paymentMethod || "").toLowerCase();
+
+  if (pm === "tarjeta_credito" || pm === "tarjeta_debito") {
+    const val = cleanVoucher || cleanRef;
+    return val ? `Voucher: ${val}` : null;
+  }
+  if (cleanRef) {
+    return `Ref: ${cleanRef}`;
+  }
+  return null;
+}
+
 export async function createInvoicePaymentJournalEntry(params: {
   invoice_id:         string;
   payment_date:       string;
@@ -349,6 +377,7 @@ export async function createInvoicePaymentJournalEntry(params: {
   billing_area?:      string | null;
   bank_account_name?: string | null;
   payment_reference?: string | null;
+  card_voucher?:      string | null;
   user_id?:           string | null;
   user_email?:        string | null;
 }) {
@@ -399,13 +428,17 @@ export async function createInvoicePaymentJournalEntry(params: {
     moneyAccount = { code: "2.1.05.01", name: "Préstamos Accionistas por Pagar" };
   }
 
+  const refTag = formatPaymentRefTag(params.payment_method, params.payment_reference, params.card_voucher);
+  const baseLineDesc = params.bank_account_name || (isEfectivo ? "Caja General" : "Depósito / Transferencia");
+  const lineDescription = refTag ? `${baseLineDesc} · ${refTag}` : baseLineDesc;
+
   const lines: JournalLine[] = [
     {
       account_code: moneyAccount.code,
       account_name: moneyAccount.name,
       debit:  r2(params.amount),
       credit: 0,
-      description: params.bank_account_name || params.payment_reference || (isEfectivo ? "Caja General" : "Depósito / Transferencia"),
+      description: lineDescription,
     },
     {
       account_code: cxcAccount.code,
@@ -419,7 +452,7 @@ export async function createInvoicePaymentJournalEntry(params: {
   const invNum = params.invoice_number ? ` ${params.invoice_number}` : "";
   return insertJournalEntry({
     entry_date:     params.payment_date,
-    description:    `Cobro Factura${invNum} — ${params.client_name}`,
+    description:    `Cobro Factura${invNum} — ${params.client_name}${refTag ? ` (${refTag})` : ""}`,
     reference_type: "invoice",
     reference_id:   params.invoice_id,
     lines,
@@ -1043,6 +1076,7 @@ export async function syncInvoiceJournalEntries(
         billing_area:       inv.billing_area,
         bank_account_name:  p.bank_account_id ? (bankNameMap.get(p.bank_account_id) || null) : null,
         payment_reference:  p.reference || inv.payment_reference,
+        card_voucher:       inv.card_voucher,
         user_id:            options?.user_id,
         user_email:         options?.user_email,
       });
@@ -1068,6 +1102,7 @@ export async function syncInvoiceJournalEntries(
       billing_area:       inv.billing_area,
       bank_account_name:  bankName,
       payment_reference:  inv.payment_reference,
+      card_voucher:       inv.card_voucher,
       user_id:            options?.user_id,
       user_email:         options?.user_email,
     });
