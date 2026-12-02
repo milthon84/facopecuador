@@ -335,12 +335,13 @@ export default function BankReconciliationClient({
             <table className="w-full text-left text-xs">
               <thead className="bg-lilac-50/50 text-ink-500 uppercase font-semibold">
                 <tr>
-                  <th className="px-4 py-2.5">Fecha</th>
-                  <th className="px-4 py-2.5">Documento</th>
-                  <th className="px-4 py-2.5">Concepto Banco</th>
-                  <th className="px-4 py-2.5 text-right">Monto</th>
-                  <th className="px-4 py-2.5">Movimiento en FACOP</th>
-                  <th className="px-4 py-2.5 text-center">Estado / Acciones</th>
+                  <th className="px-3 py-2.5">Fecha</th>
+                  <th className="px-3 py-2.5 text-center">Tipo</th>
+                  <th className="px-3 py-2.5">Documento</th>
+                  <th className="px-3 py-2.5">Concepto Banco</th>
+                  <th className="px-3 py-2.5 text-right">Monto</th>
+                  <th className="px-3 py-2.5">Movimiento en FACOP</th>
+                  <th className="px-3 py-2.5 text-center">Estado / Acciones</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-lilac-50">
@@ -350,16 +351,25 @@ export default function BankReconciliationClient({
 
                   return (
                     <tr key={line.id} className="hover:bg-lilac-50/20">
-                      <td className="px-4 py-3 font-mono text-ink-600 whitespace-nowrap">{line.tx_date}</td>
-                      <td className="px-4 py-3 font-mono text-ink-700 whitespace-nowrap">{line.document_number || "—"}</td>
-                      <td className="px-4 py-3">
+                      <td className="px-3 py-3 font-mono text-ink-600 whitespace-nowrap">{line.tx_date}</td>
+                      <td className="px-3 py-3 text-center whitespace-nowrap">
+                        <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                          line.tx_type === "ingreso"
+                            ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                            : "bg-rose-50 text-rose-700 border-rose-200"
+                        }`}>
+                          {line.tx_type === "ingreso" ? "Ingreso" : "Egreso"}
+                        </span>
+                      </td>
+                      <td className="px-3 py-3 font-mono text-ink-700 whitespace-nowrap">{line.document_number || "—"}</td>
+                      <td className="px-3 py-3">
                         <div className="font-medium text-ink-900">{line.concept}</div>
                         {line.office && <div className="text-[10px] text-ink-400">{line.office}</div>}
                       </td>
-                      <td className={`px-4 py-3 text-right font-mono font-bold whitespace-nowrap ${line.tx_type === "ingreso" ? "text-emerald-700" : "text-rose-700"}`}>
+                      <td className={`px-3 py-3 text-right font-mono font-bold whitespace-nowrap ${line.tx_type === "ingreso" ? "text-emerald-700" : "text-rose-700"}`}>
                         {line.tx_type === "ingreso" ? "+" : "-"}${Number(line.amount).toFixed(2)}
                       </td>
-                      <td className="px-4 py-3">
+                      <td className="px-3 py-3">
                         {matchedTx ? (
                           <div>
                             <div className="font-medium text-ink-800">{matchedTx.description}</div>
@@ -580,7 +590,7 @@ export default function BankReconciliationClient({
           <div className="bg-white rounded-2xl max-w-xl w-full p-5 space-y-3 shadow-xl border border-lilac-100 max-h-[80vh] flex flex-col" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-bold text-ink-900">
-                Vincular: {linkingLine.concept} (${Number(linkingLine.amount).toFixed(2)})
+                Vincular ({linkingLine.tx_type === "ingreso" ? "Ingreso" : "Egreso"}): {linkingLine.concept} (${Number(linkingLine.amount).toFixed(2)})
               </h3>
               <button type="button" onClick={() => setLinkingLine(null)} className="text-ink-400 hover:text-ink-700 cursor-pointer">
                 <X size={16} />
@@ -640,7 +650,7 @@ export default function BankReconciliationClient({
             onClick={(e) => e.stopPropagation()}
           >
             <h3 className="text-sm font-bold text-ink-900">
-              Registrar movimiento faltante (${Number(registeringLine.amount).toFixed(2)})
+              Registrar {registeringLine.tx_type === "ingreso" ? "Ingreso" : "Egreso"} faltante (${Number(registeringLine.amount).toFixed(2)})
             </h3>
             <div className="space-y-1">
               <label className="text-xs font-semibold text-ink-600">Categoría</label>
