@@ -22,7 +22,7 @@ import {
   Clock,
 } from "lucide-react";
 import { assertPermission, assertWritePermission, hasWritePermission } from "@/lib/auth-action";
-import { assertMonthOpen, isMonthClosed, syncExpenseJournalEntries } from "@/lib/accounting";
+import { assertMonthOpen, isMonthClosed, syncExpenseJournalEntries, formatPaymentRefTag } from "@/lib/accounting";
 import { getOfficialExpenseAccountName } from "@/lib/expense-accounts";
 import {
   resolveExpenseArea,
@@ -396,12 +396,13 @@ export default async function GastoDetailPage({ params }: { params: Promise<{ id
         payCode = "2.1.05.01";
         payName = "Préstamos Accionistas por Pagar";
       }
+      const refTag = formatPaymentRefTag(expense.payment_method, expense.payment_reference, null);
       journalEntries.push({
         id: "proj-pago",
         entry_date: expense.expense_date,
         description: expense.payment_method === "prestamo_accionistas"
           ? `Cruce Pasivo Préstamo Accionistas — ${expense.supplier_name}`
-          : `Pago / Cruce Bancario — ${expense.supplier_name} (${payName})`,
+          : `Pago / Cruce Bancario — ${expense.supplier_name} (${payName})${refTag ? ` · ${refTag}` : ""}`,
         reference_type: "expense",
         reference_id: expense.id,
         journal_lines: [
@@ -419,7 +420,7 @@ export default async function GastoDetailPage({ params }: { params: Promise<{ id
             credit: tot,
             description: expense.payment_method === "prestamo_accionistas"
               ? `Préstamo Accionistas por Pagar`
-              : `Salida de fondos (${expense.payment_method})`,
+              : `Salida de fondos (${expense.payment_method})${refTag ? ` · ${refTag}` : ""}`,
           },
         ],
       });

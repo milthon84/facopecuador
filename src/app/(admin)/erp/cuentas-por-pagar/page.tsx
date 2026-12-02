@@ -42,10 +42,13 @@ async function recordExpensePayment(formData: FormData) {
   // Egreso bancario automático
   if (bank_account_id) {
     const pmMap: Record<string, string> = { efectivo: "efectivo", transferencia: "transferencia", cheque: "cheque", tarjeta_debito: "tarjeta_debito", tarjeta_credito: "tarjeta_credito" };
+    const resolvedMethod = pmMap[payment_method] ?? "transferencia";
+    const { formatPaymentRefTag } = await import("@/lib/accounting");
+    const refTag = formatPaymentRefTag(resolvedMethod, reference, null);
     await supabase.from("bank_transactions").insert({
       account_id: bank_account_id, type: "egreso", amount,
       date: payment_date,
-      description: `Pago a proveedor: ${expense.supplier_name}${expense.document_number ? ` · ${expense.document_number}` : ""}`,
+      description: `Pago a proveedor: ${expense.supplier_name}${expense.document_number ? ` · ${expense.document_number}` : ""}${refTag ? ` (${refTag})` : ""}`,
       reference, payment_method: pmMap[payment_method] ?? "transferencia",
       expense_id, status: "confirmado",
     }).then(() => {});

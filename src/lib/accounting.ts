@@ -740,9 +740,11 @@ export async function createExpensePaymentJournalEntry(params: {
   user_id?:           string | null;
   user_email?:        string | null;
 }) {
+  const refTag = formatPaymentRefTag(params.payment_method, params.payment_reference, null);
   let payAccount = { code: "1.1.01.03", name: "Bancos Cuentas Corrientes y Ahorros" };
-  let creditDescription = params.bank_account_name || params.payment_reference || "Salida Bancaria";
-  let entryDescription = `Pago — ${params.supplier_name}`;
+  const baseBankDesc = params.bank_account_name || "Salida Bancaria";
+  let creditDescription = refTag ? `${baseBankDesc} · ${refTag}` : baseBankDesc;
+  let entryDescription = `Pago — ${params.supplier_name}${refTag ? ` (${refTag})` : ""}`;
 
   if (params.payment_method === "efectivo") {
     payAccount = { code: "1.1.01.02", name: "Caja Chica" };
@@ -811,12 +813,14 @@ export async function syncExpenseBankTransaction(params: {
 
   if (!movesFunds) return;
 
+  const refTag = formatPaymentRefTag(params.payment_method, params.payment_reference, null);
+
   await supabase.from("bank_transactions").insert({
     account_id: params.bank_account_id,
     type: "egreso",
     amount: r2(Number(params.total)),
     date: params.date,
-    description: `Pago compra: ${params.supplier_name}`,
+    description: `Pago compra: ${params.supplier_name}${refTag ? ` (${refTag})` : ""}`,
     reference: params.payment_reference || null,
     payment_method: params.payment_method,
     expense_id: params.expense_id,

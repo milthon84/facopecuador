@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
-import { createExpenseJournalEntry, createExpensePaymentJournalEntry, assertMonthOpen } from "@/lib/accounting";
+import { createExpenseJournalEntry, createExpensePaymentJournalEntry, assertMonthOpen, formatPaymentRefTag } from "@/lib/accounting";
 import { getExpenseAccountsCatalog, saveSupplierAccountMemory } from "@/lib/expense-accounts-server";
 import { insertExpenseItemsSafe } from "@/lib/expense-items-server";
 import NuevaCompraForm from "./NuevaCompraForm";
@@ -312,12 +312,14 @@ async function saveExpense(formData: FormData) {
         transferencia: "transferencia",
         tarjeta_credito: "tarjeta_credito",
       };
+      const resolvedMethod = pmMap[payment_method] ?? "transferencia";
+      const refTag = formatPaymentRefTag(resolvedMethod, payment_reference, null);
       await supabase.from("bank_transactions").insert({
         account_id:     bank_account_id,
         type:           "egreso",
         amount:         total,
         date:           expense_date,
-        description:    `Compra: ${supplier_name}${category ? ` (${category})` : ""}`,
+        description:    `Compra: ${supplier_name}${category ? ` (${category})` : ""}${refTag ? ` (${refTag})` : ""}`,
         reference:      payment_reference,
         payment_method: pmMap[payment_method] ?? "transferencia",
         expense_id:     expense.id,
