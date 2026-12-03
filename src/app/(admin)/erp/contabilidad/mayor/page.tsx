@@ -1,5 +1,7 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { assertPermission } from "@/lib/auth-action";
+import { getCachedAccounts, getCachedSriConfig } from "@/lib/catalog-cache";
+import { fetchAggregatedBalancesBefore } from "@/lib/performance-queries";
 import { formatAsientoCode, formatEgresoCode, formatIngresoCode } from "@/lib/accounting-codes";
 import LibroMayorClient, { MayorAccount, AccountOption } from "./LibroMayorClient";
 
@@ -102,8 +104,12 @@ export default async function LibroMayorPage({
     generar?: string;
   }>;
 }) {
-  await assertPermission("/erp/contabilidad");
-  const searchParams = await searchParamsPromise;
+  const [, searchParams, cachedAccounts, sriConfig] = await Promise.all([
+    assertPermission("/erp/contabilidad"),
+    searchParamsPromise,
+    getCachedAccounts(),
+    getCachedSriConfig(),
+  ]);
 
   const now = new Date();
   const currentYear = now.getFullYear();
@@ -123,28 +129,14 @@ export default async function LibroMayorPage({
 
   const supabase = createAdminClient();
 
-  // 1. Cargar Plan de Cuentas completo (activas)
-  const { data: rawAccounts } = await supabase
-    .from("accounts")
-    .select("code, name, type, parent_code, is_movement")
-    .eq("active", true)
-    .order("code");
+  const allAccountsList = (cachedAccounts || []).filter((a: any) => a.active !== false);
+  const movementAccountsList = allAccountsList.filter((a: any) => a.is_movement);
 
-  const allAccountsList = rawAccounts || [];
-  const movementAccountsList = allAccountsList.filter((a) => a.is_movement);
-
-  const accountOptions: AccountOption[] = movementAccountsList.map((a) => ({
+  const accountOptions: AccountOption[] = movementAccountsList.map((a: any) => ({
     code: a.code,
     name: a.name,
     type: a.type,
   }));
-
-  // 2. Obtener datos de la empresa / SRI
-  const { data: sriConfig } = await supabase
-    .from("sri_configs")
-    .select("razon_social, nombre_comercial, ruc")
-    .limit(1)
-    .maybeSingle();
 
   const companyName =
     sriConfig?.razon_social || sriConfig?.nombre_comercial || "FACOP - ODONTOLOGÍA INTEGRAL";
@@ -159,46 +151,76 @@ export default async function LibroMayorPage({
     // Filtrar cuentas según criterios
     let targetAccounts = movementAccountsList;
     if (selectedCuenta) {
-      targetAccounts = targetAccounts.filter((a) => a.code === selectedCuenta);
+      targetAccounts = targetAccounts.filter((a: any) => a.code === selectedCuenta);
     } else if (cuentaDesde && cuentaHasta) {
       targetAccounts = targetAccounts.filter(
-        (a) => a.code >= cuentaDesde && a.code <= cuentaHasta
+        (a: any) => a.code >= cuentaDesde && a.code <= cuentaHasta
       );
     } else if (cuentaDesde) {
-      targetAccounts = targetAccounts.filter((a) => a.code >= cuentaDesde);
+      targetAccounts = targetAccounts.filter((a: any) => a.code >= cuentaDesde);
     } else if (cuentaHasta) {
-      targetAccounts = targetAccounts.filter((a) => a.code <= cuentaHasta);
+      targetAccounts = targetAccounts.filter((a: any) => a.code <= cuentaHasta);
     }
 
-    const targetAccountCodes = new Set(targetAccounts.map((a) => a.code));
+    const targetAccountCodes = new Set(targetAccounts.map((a: any) => a.code));
 
-    // A. Consultar saldos anteriores (asientos posted con entry_date < desde) con paginación
-    const prevLinesData: any[] = [];
-    const PAGE_SIZE = 1000;
-    let pageIdx = 0;
-    let keepFetching = true;
+    const fetchPeriodEntries = async () => {
+      const result: any[] = [];
+      const PAGE_SIZE = 1000;
+      let entryPageIdx = 0;
+      let keepFetchingEntries = true;
 
-    while (keepFetching) {
-      const fromRange = pageIdx * PAGE_SIZE;
-      const toRange = fromRange + PAGE_SIZE - 1;
-      const { data: pageLines, error } = await supabase
-        .from("journal_lines")
-        .select("account_code, debit, credit, journal_entries!inner(entry_date, status)")
-        .lt("journal_entries.entry_date", desde)
-        .eq("journal_entries.status", "posted")
-        .range(fromRange, toRange);
+      while (keepFetchingEntries) {
+        const fromRange = entryPageIdx * PAGE_SIZE;
+        const toRange = fromRange + PAGE_SIZE - 1;
+        const { data: pageEntries, error } = await supabase
+          .from("journal_entries")
+          .select(`
+            id,
+            entry_number,
+            entry_code,
+            entry_date,
+            description,
+            reference_type,
+            reference_id,
+            status,
+            created_at,
+            lines:journal_lines(
+              id,
+              account_code,
+              account_name,
+              debit,
+              credit,
+              description
+            )
+          `)
+          .gte("entry_date", desde)
+          .lte("entry_date", hasta)
+          .eq("status", "posted")
+          .order("entry_date", { ascending: true })
+          .order("entry_number", { ascending: true })
+          .order("id", { ascending: true })
+          .range(fromRange, toRange);
 
-      if (error || !pageLines || pageLines.length === 0) {
-        keepFetching = false;
-      } else {
-        prevLinesData.push(...pageLines);
-        if (pageLines.length < PAGE_SIZE) {
-          keepFetching = false;
+        if (error || !pageEntries || pageEntries.length === 0) {
+          keepFetchingEntries = false;
         } else {
-          pageIdx++;
+          result.push(...pageEntries);
+          if (pageEntries.length < PAGE_SIZE) {
+            keepFetchingEntries = false;
+          } else {
+            entryPageIdx++;
+          }
         }
       }
-    }
+      return result;
+    };
+
+    // Consultar saldos anteriores (vía RPC SQL agregada) y movimientos del período en paralelo
+    const [prevLinesData, periodEntriesData] = await Promise.all([
+      fetchAggregatedBalancesBefore(supabase, desde),
+      fetchPeriodEntries(),
+    ]);
 
     const prevBalanceMap = new Map<string, { debit: number; credit: number }>();
     for (const pl of prevLinesData || []) {
@@ -208,55 +230,6 @@ export default async function LibroMayorPage({
         cur.debit += Number(pl.debit || 0);
         cur.credit += Number(pl.credit || 0);
         prevBalanceMap.set(code, cur);
-      }
-    }
-
-    // B. Consultar movimientos del período (desde <= entry_date <= hasta) con paginación
-    const periodEntriesData: any[] = [];
-    let entryPageIdx = 0;
-    let keepFetchingEntries = true;
-
-    while (keepFetchingEntries) {
-      const fromRange = entryPageIdx * PAGE_SIZE;
-      const toRange = fromRange + PAGE_SIZE - 1;
-      const { data: pageEntries, error } = await supabase
-        .from("journal_entries")
-        .select(`
-          id,
-          entry_number,
-          entry_code,
-          entry_date,
-          description,
-          reference_type,
-          reference_id,
-          status,
-          created_at,
-          lines:journal_lines(
-            id,
-            account_code,
-            account_name,
-            debit,
-            credit,
-            description
-          )
-        `)
-        .gte("entry_date", desde)
-        .lte("entry_date", hasta)
-        .eq("status", "posted")
-        .order("entry_date", { ascending: true })
-        .order("entry_number", { ascending: true })
-        .order("id", { ascending: true })
-        .range(fromRange, toRange);
-
-      if (error || !pageEntries || pageEntries.length === 0) {
-        keepFetchingEntries = false;
-      } else {
-        periodEntriesData.push(...pageEntries);
-        if (pageEntries.length < PAGE_SIZE) {
-          keepFetchingEntries = false;
-        } else {
-          entryPageIdx++;
-        }
       }
     }
 

@@ -16,6 +16,7 @@ import AsientoContableModal, { JournalEntryItem, JournalLineItem } from "@/compo
 import { formatAsientoCode, formatIngresoCode } from "@/lib/accounting-codes";
 import { getTipoIdentificacion } from "@/lib/sri";
 import { assertPermission, hasWritePermission } from "@/lib/auth-action";
+import { getCachedSriConfig } from "@/lib/catalog-cache";
 import { syncInvoiceJournalEntries, createInvoicePaymentJournalEntry, formatPaymentRefTag } from "@/lib/accounting";
 
 export const dynamic = "force-dynamic";
@@ -73,54 +74,51 @@ function getDocumentLabel(doc: string): string {
 }
 
 export default async function InvoiceDetailPage({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params;
-  await assertPermission("/erp/facturacion");
-  const canEdit = await hasWritePermission("/erp/facturacion");
+  const [{ id }, , canEdit] = await Promise.all([
+    params,
+    assertPermission("/erp/facturacion"),
+    hasWritePermission("/erp/facturacion"),
+  ]);
 
   const supabase = createAdminClient();
 
-  const [{ data: invoice }, { data: items }, { data: sriConfig }, { data: payments }] = await Promise.all([
+  const [
+    { data: invoice },
+    { data: items },
+    sriConfig,
+    { data: payments },
+    { data: dbPhotos },
+    { data: cnsByInvoice },
+  ] = await Promise.all([
     supabase.from("invoices").select("*").eq("id", id).single(),
     supabase.from("invoice_items").select("*").eq("invoice_id", id).order("id"),
-    supabase.from("sri_configs").select("*").maybeSingle(),
+    getCachedSriConfig(),
     supabase.from("invoice_payments").select("*").eq("invoice_id", id),
+    supabase.from("invoice_photos").select("*").eq("invoice_id", id).order("created_at", { ascending: false }),
+    supabase
+      .from("credit_notes")
+      .select("id, credit_note_number, sri_status, sri_authorization_number, total, created_at, motivo, sri_error_messages")
+      .eq("invoice_id", id)
+      .order("created_at", { ascending: false })
+      .limit(1),
   ]);
 
   if (!invoice) notFound();
 
-  let existingCreditNote: any = null;
+  let existingCreditNote: any = cnsByInvoice && cnsByInvoice.length > 0 ? cnsByInvoice[0] : null;
   const metaCnId = (invoice.sri_error_messages as any)?.credit_note?.credit_note_id;
-  try {
-    if (metaCnId) {
+  if (metaCnId && (!existingCreditNote || existingCreditNote.id !== metaCnId)) {
+    try {
       const { data: cnById } = await supabase
         .from("credit_notes")
         .select("id, credit_note_number, sri_status, sri_authorization_number, total, created_at, motivo, sri_error_messages")
         .eq("id", metaCnId)
         .maybeSingle();
       if (cnById) existingCreditNote = cnById;
+    } catch (cnErr) {
+      console.warn("Error cargando nota de credito:", cnErr);
     }
-
-    if (!existingCreditNote) {
-      const { data: cns } = await supabase
-        .from("credit_notes")
-        .select("id, credit_note_number, sri_status, sri_authorization_number, total, created_at, motivo, sri_error_messages")
-        .eq("invoice_id", id)
-        .order("created_at", { ascending: false })
-        .limit(1);
-      if (cns && cns.length > 0) {
-        existingCreditNote = cns[0];
-      }
-    }
-  } catch (cnErr) {
-    console.warn("Error cargando nota de credito:", cnErr);
   }
-
-  // Obtener fotos registradas en invoice_photos (si existe la tabla)
-  const { data: dbPhotos } = await supabase
-    .from("invoice_photos")
-    .select("*")
-    .eq("invoice_id", id)
-    .order("created_at", { ascending: false });
 
   const allPhotos: InvoicePhoto[] = [...(dbPhotos || [])];
 

@@ -2,6 +2,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { TrendingUp, ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { assertPermission } from "@/lib/auth-action";
+import { getCachedClosures } from "@/lib/catalog-cache";
+import { fetchAggregatedBalancesBetween } from "@/lib/performance-queries";
 import ExportarExcelContableButton from "../ExportarExcelContableButton";
 
 export const dynamic = "force-dynamic";
@@ -19,8 +21,10 @@ function periodLabel(p: string) {
 export default async function EstadoResultadosPage({
   searchParams: searchParamsPromise,
 }: { searchParams: Promise<{ period?: string; from?: string; to?: string; mode?: string }> }) {
-  await assertPermission("/erp/contabilidad");
-  const searchParams = await searchParamsPromise;
+  const [, searchParams] = await Promise.all([
+    assertPermission("/erp/contabilidad"),
+    searchParamsPromise,
+  ]);
   const now = new Date();
   const mode = searchParams.mode ?? "period";
 
@@ -46,41 +50,12 @@ export default async function EstadoResultadosPage({
 
   const supabase = createAdminClient();
 
-  const { data: closedRecords } = await supabase
-    .from("monthly_closures")
-    .select("period")
-    .eq("status", "closed");
+  const [closures, rawLines] = await Promise.all([
+    getCachedClosures(),
+    fetchAggregatedBalancesBetween(supabase, from, to),
+  ]);
 
-  // Consultar líneas contables del período con paginación para evitar el límite de 1.000 filas de PostgREST
-  const rawLines: any[] = [];
-  const PAGE_SIZE = 1000;
-  let pageIdx = 0;
-  let keepFetching = true;
-
-  while (keepFetching) {
-    const fromRange = pageIdx * PAGE_SIZE;
-    const toRange = fromRange + PAGE_SIZE - 1;
-    const { data: pageLines, error } = await supabase
-      .from("journal_lines")
-      .select("account_code, account_name, debit, credit, journal_entries!inner(entry_date, status)")
-      .gte("journal_entries.entry_date", from)
-      .lte("journal_entries.entry_date", to)
-      .eq("journal_entries.status", "posted")
-      .range(fromRange, toRange);
-
-    if (error || !pageLines || pageLines.length === 0) {
-      keepFetching = false;
-    } else {
-      rawLines.push(...pageLines);
-      if (pageLines.length < PAGE_SIZE) {
-        keepFetching = false;
-      } else {
-        pageIdx++;
-      }
-    }
-  }
-
-  const closedSet = new Set((closedRecords ?? []).map((c: any) => c.period));
+  const closedSet = new Set(closures.monthlyClosed);
 
   const lines = (rawLines || []).map((l: any) => ({
     account_code: l.account_code,

@@ -253,10 +253,11 @@ export default async function ClasesPage({
     q?: string;
   }>;
 }) {
-  await assertPermission("/erp/cursos/clases");
-  const canEdit = await hasWritePermission("/erp/cursos/clases");
-
-  const searchParams = await searchParamsPromise;
+  const [, canEdit, searchParams] = await Promise.all([
+    assertPermission("/erp/cursos/clases"),
+    hasWritePermission("/erp/cursos/clases"),
+    searchParamsPromise,
+  ]);
   const activeTab = searchParams.tab || "clases";
   const courseId = searchParams.course_id;
   const moduleId = searchParams.module_id;
@@ -381,29 +382,40 @@ export default async function ClasesPage({
   }
 
   // =========================================================
-  // =========================================================
-  // PASO 2: CURSO SELECCIONADO
+  // PASO 2: CURSO SELECCIONADO (cargar solo lo necesario para la pestaña activa)
   // =========================================================
   const [courseRes, enrollmentsRes, modulesRes, avisosRes] = await Promise.all([
     supabase.from("cursos").select("*").eq("id", courseId).single(),
-    supabase.from("curso_inscripciones").select("id, status, created_at, payment_type, alumnos(id, full_name, document_number, phone, email, professional_title)").eq("course_id", courseId).eq("status", "enrolled"),
+    supabase
+      .from("curso_inscripciones")
+      .select("id, status, created_at, payment_type, invoice_id, invoices(id, invoice_number), alumnos(*)")
+      .eq("course_id", courseId)
+      .neq("status", "dropped"),
     supabase.from("curso_modulos").select("*").eq("course_id", courseId).order("number"),
-    supabase.from("curso_avisos").select(`id, subject, message, sent_at, status, cursos (name), curso_clases (title, date)`).eq("course_id", courseId).order("sent_at", { ascending: false }).limit(30),
+    activeTab === "avisos"
+      ? supabase
+          .from("curso_avisos")
+          .select(`id, subject, message, sent_at, status, cursos (name), curso_clases (title, date)`)
+          .eq("course_id", courseId)
+          .order("sent_at", { ascending: false })
+          .limit(30)
+      : Promise.resolve({ data: [] as any[] }),
   ]);
 
   const selectedCourse = courseRes.data;
   if (!selectedCourse) return redirect("/erp/cursos/clases");
 
-  const enrolledDocs = enrollmentsRes.data || [];
+  const enrolledStudents = enrollmentsRes.data || [];
+  const enrolledDocs = enrolledStudents.filter((e: any) => e.status === "enrolled");
   const enrolledCount = enrolledDocs.length;
   const modules = modulesRes.data || [];
   const avisos = avisosRes.data || [];
   const enrolledStudentsList = enrolledDocs.map((e: any) => e.alumnos).filter(Boolean);
 
-  // Cargar clases de todos los módulos para el selector de avisos
+  // Cargar clases de todos los módulos solo cuando estamos en la pestaña Avisos
   let classesForSelector: any[] = [];
-  if (modules.length > 0) {
-    const moduleIds = modules.map(m => m.id);
+  if (activeTab === "avisos" && modules.length > 0) {
+    const moduleIds = modules.map((m) => m.id);
     const { data: loadedClasses } = await supabase
       .from("curso_clases")
       .select("id, title, date, start_time")
@@ -414,8 +426,8 @@ export default async function ClasesPage({
 
   const successNotice = statusParam === "sent";
 
-  // CONTENIDO PESTAÑA AVISOS Y COMUNICADOS
-  const avisosTabContent = (
+  // CONTENIDO PESTAÑA AVISOS Y COMUNICADOS (solo cuando está activa)
+  const avisosTabContent = activeTab !== "avisos" ? null : (
     <div className="space-y-4">
       {successNotice && (
         <div className="bg-green-50 border border-green-200 text-green-800 rounded-xl p-3 text-xs font-semibold flex items-center gap-2 shadow-2xs">
@@ -503,13 +515,10 @@ export default async function ClasesPage({
     </div>
   );
 
-  // CONTENIDO PESTAÑA CRONOGRAMA Y ASISTENCIA
-  const clasesTabContent = (
+  // CONTENIDO PESTAÑA CRONOGRAMA Y ASISTENCIA (solo cuando está activa)
+  const clasesTabContent = activeTab === "avisos" ? null : (
     <div className="space-y-3">
       {await (async () => {
-            const modulesRes = await supabase.from("curso_modulos").select("*").eq("course_id", courseId).order("number");
-            const modules = modulesRes.data || [];
-
             if (modules.length === 0) {
               return (
                 <div className="max-w-xl mx-auto py-8 text-center space-y-3 bg-white border border-lilac-100 rounded-2xl shadow-2xs">
@@ -530,22 +539,6 @@ export default async function ClasesPage({
             }
 
             const selectedModule = modules.find(m => m.id === moduleId) ?? modules[0];
-
-            // Sincronizar automáticamente cualquier módulo faltante para los alumnos de este curso
-            try {
-              await syncMissingModuleInscriptions(supabase, { courseId });
-            } catch (e: any) {
-              console.error("[clases/page.tsx] Error sincronizando módulos:", e?.message);
-            }
-
-            // Cargar alumnos inscritos (excluyendo explícitamente los retirados)
-            const enrolledDocs = await supabase
-              .from("curso_inscripciones")
-              .select("id, status, created_at, payment_type, invoice_id, invoices(id, invoice_number), alumnos(*)")
-              .eq("course_id", courseId)
-              .neq("status", "dropped");
-
-            const enrolledStudents = enrolledDocs.data || [];
 
             const [classesRes, moduleBillingRes] = await Promise.all([
               supabase

@@ -8,6 +8,7 @@ import InventoryProductList from "@/components/InventoryProductList";
 import InventoryHeaderActions from "@/components/InventoryHeaderActions";
 import { hasPermission } from "@/lib/roles";
 import { getCachedUserAndPermissions } from "@/lib/auth-cache";
+import { getCachedInventoryMeta } from "@/lib/catalog-cache";
 
 export const dynamic = "force-dynamic";
 
@@ -34,12 +35,11 @@ export default async function InventoryDashboard({
   }
 
   // Ejecutar consulta de productos, permisos, categorías y unidades en paralelo
-  const [authData, productsRes, categoriesRes, allCategoriesRes, unitsRes] = await Promise.all([
+  const [authData, productsRes, categoriesRes, inventoryMeta] = await Promise.all([
     getCachedUserAndPermissions(),
     query,
     supabase.from("inventory_products").select("category"),
-    supabase.from("inventory_categories").select("name, prefix").eq("active", true).order("name"),
-    supabase.from("inventory_units").select("name").eq("active", true).order("name"),
+    getCachedInventoryMeta(),
   ]);
 
   const { role, allowedPaths } = authData;
@@ -54,8 +54,8 @@ export default async function InventoryDashboard({
   const totalStock = items.reduce((acc, p) => acc + Number(p.current_stock), 0);
 
   const uniqueCategories = Array.from(new Set(categoriesRes.data?.map(c => c.category) || []));
-  const categoriesList = allCategoriesRes.data || [];
-  const unitsList = (unitsRes.data || []).map((u: any) => u.name);
+  const categoriesList = inventoryMeta.categories;
+  const unitsList = inventoryMeta.units;
 
   return (
     <div className="max-w-5xl mx-auto">

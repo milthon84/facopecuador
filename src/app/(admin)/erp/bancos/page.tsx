@@ -1,6 +1,9 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { redirect } from "next/navigation";
+import { revalidateTag } from "next/cache";
 import { assertPermission, assertWritePermission, hasWritePermission } from "@/lib/auth-action";
+import { CACHE_TAGS } from "@/lib/catalog-cache";
+import { fetchBankNetMovementsByAccount } from "@/lib/performance-queries";
 import { Building2, Plus, Wallet } from "lucide-react";
 import Link from "next/link";
 import NuevaCuentaBancariaModal from "@/components/NuevaCuentaBancariaModal";
@@ -26,6 +29,7 @@ async function createAccount(formData: FormData) {
     notes:           (formData.get("notes") as string)?.trim() || null,
   });
 
+  revalidateTag(CACHE_TAGS.BANK_ACCOUNTS);
   redirect("/erp/bancos");
 }
 
@@ -37,6 +41,7 @@ async function toggleAccount(formData: FormData) {
   const id = formData.get("id") as string;
   const is_active = formData.get("is_active") === "true";
   await supabase.from("bank_accounts").update({ is_active: !is_active }).eq("id", id);
+  revalidateTag(CACHE_TAGS.BANK_ACCOUNTS);
   redirect("/erp/bancos");
 }
 
@@ -50,6 +55,7 @@ async function setCajaGeneral(formData: FormData) {
   await supabase.from("bank_accounts").update({ is_caja_general: false }).eq("account_type", "caja");
   // Marcar la seleccionada
   await supabase.from("bank_accounts").update({ is_caja_general: true }).eq("id", id);
+  revalidateTag(CACHE_TAGS.BANK_ACCOUNTS);
   redirect("/erp/bancos");
 }
 
@@ -76,27 +82,22 @@ export default async function BancosPage({
 }: {
   searchParams?: Promise<{ tab?: string }>;
 }) {
-  const searchParams = searchParamsPromise ? await searchParamsPromise : {};
-  const currentTab = searchParams?.tab === "inactivas" ? "inactivas" : searchParams?.tab === "todas" ? "todas" : "activas";
-
-  await assertPermission("/erp/bancos");
-  const canEdit = await hasWritePermission("/erp/bancos");
-
   const supabase = createAdminClient();
-
-  const [{ data: accounts }, { data: transactions }] = await Promise.all([
+  const [searchParams, , canEdit, accountsRes, netMovementsMap] = await Promise.all([
+    searchParamsPromise ? searchParamsPromise : Promise.resolve({} as { tab?: string }),
+    assertPermission("/erp/bancos"),
+    hasWritePermission("/erp/bancos"),
     supabase.from("bank_accounts").select("*").order("bank_name"),
-    supabase.from("bank_transactions").select("account_id, type, amount, status").eq("status", "confirmado"),
+    fetchBankNetMovementsByAccount(supabase),
   ]);
 
-  // Calcular saldo actual por cuenta
+  const currentTab = searchParams?.tab === "inactivas" ? "inactivas" : searchParams?.tab === "todas" ? "todas" : "activas";
+  const accounts = accountsRes.data;
+
+  // Calcular saldo actual por cuenta usando totales agregados en SQL
   const balanceMap = new Map<string, number>();
   (accounts as BankAccount[] || []).forEach(a => {
-    balanceMap.set(a.id, a.initial_balance);
-  });
-  (transactions as BankTransaction[] || []).forEach(t => {
-    const prev = balanceMap.get(t.account_id) ?? 0;
-    balanceMap.set(t.account_id, prev + (t.type === "ingreso" ? t.amount : -t.amount));
+    balanceMap.set(a.id, a.initial_balance + (netMovementsMap.get(a.id) ?? 0));
   });
 
   const allAccounts = (accounts as BankAccount[]) || [];

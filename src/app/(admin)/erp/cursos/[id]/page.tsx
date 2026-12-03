@@ -122,21 +122,16 @@ export default async function CursoDetallePage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ tab?: string }>;
 }) {
-  const { id } = await params;
-  const { tab } = await searchParamsPromise;
-  await assertPermission("/erp/cursos");
-  const canEdit = await hasWritePermission("/erp/cursos");
+  const [{ id }, { tab }, , canEdit] = await Promise.all([
+    params,
+    searchParamsPromise,
+    assertPermission("/erp/cursos"),
+    hasWritePermission("/erp/cursos"),
+  ]);
   const supabase = createAdminClient();
 
-  // Auto-completar cursos expirados en segundo plano sin bloquear la carga inicial
+  // Auto-completar cursos expirados en segundo plano (con throttle de 15 min)
   updateExpiredCourses(supabase).catch(() => {});
-
-  // Sincronizar automáticamente cualquier módulo faltante para los alumnos matriculados en este curso
-  try {
-    await syncMissingModuleInscriptions(supabase, { courseId: id });
-  } catch (e: any) {
-    console.error("[cursos/[id]/page.tsx] Error sincronizando módulos:", e?.message);
-  }
 
   // Cargar todos los datos requeridos en paralelo optimizados por id de curso
   const [courseRes, modulesRes, assignedTeachersRes, allTeachersRes, studentsRes, allStudentsRes] = await Promise.all([

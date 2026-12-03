@@ -1,7 +1,8 @@
 import { createAdminClient } from "@/lib/supabase/admin";
-import { createClient } from "@/lib/supabase/server";
+import { getCachedUserAndPermissions } from "@/lib/auth-cache";
+import { CACHE_TAGS, getCachedSriConfig } from "@/lib/catalog-cache";
 import { redirect } from "next/navigation";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import Link from "next/link";
 import { ArrowLeft, Save, Building2, Key, Hash, AlertTriangle, Settings, Bot } from "lucide-react";
 import SriAmbienteSection from "@/components/SriAmbienteSection";
@@ -10,14 +11,16 @@ import IaGlobalConfigSection from "@/components/IaGlobalConfigSection";
 export const dynamic = "force-dynamic";
 
 export default async function ConfiguracionSistemaPage(props: { searchParams: Promise<{ error?: string, msg?: string }> }) {
-  const searchParams = await props.searchParams;
-  // Solo administradores pueden acceder
-  const sessionClient = createClient();
-  const { data: { user } } = await sessionClient.auth.getUser();
-  if ((user?.app_metadata?.role as string) !== "admin") redirect("/erp");
+  const supabase2 = createAdminClient();
+  const [searchParams, authData, config, secResult] = await Promise.all([
+    props.searchParams,
+    getCachedUserAndPermissions(),
+    getCachedSriConfig(),
+    supabase2.rpc("estado_secuencial").single() as any,
+  ]);
 
-  const supabase = createAdminClient();
-  const { data: config } = await supabase.from("sri_configs").select("*").single();
+  // Solo administradores pueden acceder
+  if (authData.role !== "admin") redirect("/erp");
 
   async function saveEmisor(formData: FormData) {
     "use server";
@@ -34,6 +37,7 @@ export default async function ConfiguracionSistemaPage(props: { searchParams: Pr
     const id = formData.get("id") as string;
     if (id) await actionSupabase.from("sri_configs").update(updates).eq("id", id);
     else await actionSupabase.from("sri_configs").insert(updates);
+    revalidateTag(CACHE_TAGS.SRI_CONFIG);
     revalidatePath("/erp/configuracion-sistema");
     redirect("/erp/configuracion-sistema?msg=emisor_ok");
   }
@@ -49,6 +53,7 @@ export default async function ConfiguracionSistemaPage(props: { searchParams: Pr
     const id = formData.get("id") as string;
     if (id) await actionSupabase.from("sri_configs").update({ ambiente }).eq("id", id);
     else await actionSupabase.from("sri_configs").insert({ ambiente });
+    revalidateTag(CACHE_TAGS.SRI_CONFIG);
     revalidatePath("/erp/configuracion-sistema");
     redirect("/erp/configuracion-sistema?msg=entorno_ok");
   }
@@ -75,6 +80,7 @@ export default async function ConfiguracionSistemaPage(props: { searchParams: Pr
       redirect(`/erp/configuracion-sistema?error=${isMissingColumn ? 'missing_column' : 'unknown_error'}`);
     }
     
+    revalidateTag(CACHE_TAGS.SRI_CONFIG);
     revalidatePath("/erp/configuracion-sistema");
     redirect("/erp/configuracion-sistema?msg=descuento_ok");
   }
@@ -90,24 +96,26 @@ export default async function ConfiguracionSistemaPage(props: { searchParams: Pr
     redirect("/erp/configuracion-sistema?msg=sec_ok");
   }
 
-  // Estado actual del secuencial
-  const supabase2 = createAdminClient();
-  const { data: secState } = await supabase2.rpc("estado_secuencial").single() as any;
+  // Estado actual del secuencial (ya consultado en paralelo arriba)
+  const secState = secResult?.data;
   const hasCert = !!config?.p12_storage_path;
 
-  // Leer info del certificado para verificar que el RUC coincide
+  // Usar metadatos del certificado ya persistidos en BD; solo descargar .p12 si aún no existen en BD
   let certInfo: { subject: string; serialNumber: string; validFrom: string; validTo: string } | null = null;
-  let certRucMatch: boolean | null = null;
-  if (hasCert && config?.signature_password) {
+  if (hasCert && config?.p12_cert_subject && config?.p12_cert_expires) {
+    certInfo = {
+      subject: config.p12_cert_subject,
+      serialNumber: "",
+      validFrom: "Registrado",
+      validTo: config.p12_cert_expires,
+    };
+  } else if (hasCert && config?.signature_password) {
     try {
       const { parseCertInfo } = await import("@/lib/sri-sign");
       const { data: p12Data } = await supabase2.storage.from("sri-certificates").download(config.p12_storage_path);
       if (p12Data) {
         const p12Buffer = Buffer.from(await p12Data.arrayBuffer());
         certInfo = parseCertInfo(p12Buffer, config.signature_password);
-        const rucConfigured = config.ruc ?? "";
-        certRucMatch = certInfo.subject.includes(rucConfigured) ||
-                       certInfo.subject.includes(rucConfigured.slice(0, 10));
       }
     } catch { /* ignorar si no se puede leer */ }
   }

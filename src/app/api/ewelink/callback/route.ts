@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
+import { revalidateTag } from "next/cache";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { CACHE_TAGS } from "@/lib/catalog-cache";
 import { logAudit } from "@/lib/audit";
 import crypto from "crypto";
 
@@ -121,6 +123,8 @@ export async function GET(req: NextRequest) {
         updated_at: new Date().toISOString(),
       })
       .eq("id", settings.id);
+
+    revalidateTag(CACHE_TAGS.DOOR_SETTINGS);
 
     await logAudit({
       user_id: user?.id || "system",

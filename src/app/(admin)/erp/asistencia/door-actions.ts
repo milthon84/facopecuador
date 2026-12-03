@@ -1,10 +1,11 @@
 "use server";
 
-import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { getVerifiedUser } from "@/lib/auth-cache";
+import { CACHE_TAGS, getCachedDoorSettings } from "@/lib/catalog-cache";
 import { logAudit } from "@/lib/audit";
 import { triggerDoorOpen, type DoorSettingsDef } from "@/lib/ewelink";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 
 export async function getDoorSettingsAction(): Promise<{
   success: boolean;
@@ -13,64 +14,23 @@ export async function getDoorSettingsAction(): Promise<{
   canEdit?: boolean;
 }> {
   try {
-    const sessionSupabase = createClient();
-    const { data: { user } } = await sessionSupabase.auth.getUser();
-
+    const user = await getVerifiedUser();
     if (!user) return { success: false, error: "No autenticado" };
 
-    const supabase = createAdminClient();
-    const { data } = await supabase
-      .from("door_settings")
-      .select("*")
-      .order("created_at", { ascending: true })
-      .limit(1)
-      .maybeSingle();
-
     const role = (user.app_metadata?.role as string) ?? "recepcionista";
-    let canEdit = role === "admin";
-    if (role !== "admin") {
-      const { data: perm } = await supabase
-        .from("role_permissions")
-        .select("path")
-        .eq("role_name", role)
-        .eq("path", "/erp/puerta/modificar")
-        .maybeSingle();
-      canEdit = !!perm;
-    }
-
-    const settings: DoorSettingsDef = data || {
-      device_id: "1002906ff1",
-      device_name: "Puerta Principal",
-      connection_mode: "webhook",
-      webhook_url: null,
-      app_id: null,
-      app_secret: null,
-      email: null,
-      password: null,
-      region: "us",
-      is_enabled: true,
-      auto_close_seconds: 3,
-    };
-
-    // Ocultar contraseña para el cliente y detectar si está conectado vía OAuth
-    let is_oauth_configured = false;
-    if (settings.password && settings.password.startsWith('{"type":"oauth"')) {
-      try {
-        const parsed = JSON.parse(settings.password);
-        if (parsed.at || parsed.accessToken || parsed.access_token) {
-          is_oauth_configured = true;
-          if (parsed.email && !settings.email) {
-            settings.email = parsed.email;
-          }
-        }
-      } catch (e) {}
-    }
-
-    settings.is_oauth_configured = is_oauth_configured;
-
-    if (settings.password) {
-      settings.password = is_oauth_configured ? "[CONECTADO_VIA_OAUTH]" : "••••••••";
-    }
+    const supabase = createAdminClient();
+    const [settings, canEdit] = await Promise.all([
+      getCachedDoorSettings(),
+      role === "admin"
+        ? Promise.resolve(true)
+        : supabase
+            .from("role_permissions")
+            .select("path")
+            .eq("role_name", role)
+            .eq("path", "/erp/puerta/modificar")
+            .maybeSingle()
+            .then((r) => !!r.data),
+    ]);
 
     return {
       success: true,
@@ -97,8 +57,7 @@ export async function updateDoorSettingsAction(formData: {
   auto_close_seconds: number;
 }): Promise<{ success: boolean; error?: string }> {
   try {
-    const sessionSupabase = createClient();
-    const { data: { user } } = await sessionSupabase.auth.getUser();
+    const user = await getVerifiedUser();
 
     if (!user) return { success: false, error: "No autenticado" };
 
@@ -167,6 +126,7 @@ export async function updateDoorSettingsAction(formData: {
       description: `Configuración de puerta actualizada (Dispositivo: ${updatePayload.device_id}, Modo: ${updatePayload.connection_mode})`,
     });
 
+    revalidateTag(CACHE_TAGS.DOOR_SETTINGS);
     revalidatePath("/erp");
     return { success: true };
   } catch (err: any) {
@@ -182,8 +142,7 @@ export async function openDoorAction(): Promise<{
   needConfig?: boolean;
 }> {
   try {
-    const sessionSupabase = createClient();
-    const { data: { user } } = await sessionSupabase.auth.getUser();
+    const user = await getVerifiedUser();
 
     if (!user) {
       return { success: false, error: "Debes iniciar sesión para abrir la puerta." };
@@ -272,8 +231,7 @@ export async function testDoorSettingsAction(formData: {
   error?: string;
 }> {
   try {
-    const sessionSupabase = createClient();
-    const { data: { user } } = await sessionSupabase.auth.getUser();
+    const user = await getVerifiedUser();
 
     if (!user) {
       return { success: false, error: "Debes iniciar sesión para realizar la prueba." };
@@ -353,8 +311,7 @@ export async function testDoorSettingsAction(formData: {
 
 export async function disconnectEWeLinkAction(): Promise<{ success: boolean; error?: string }> {
   try {
-    const sessionSupabase = createClient();
-    const { data: { user } } = await sessionSupabase.auth.getUser();
+    const user = await getVerifiedUser();
     if (!user) return { success: false, error: "No autenticado" };
 
     const supabase = createAdminClient();
@@ -374,6 +331,7 @@ export async function disconnectEWeLinkAction(): Promise<{ success: boolean; err
         })
         .eq("id", existing.id);
     }
+    revalidateTag(CACHE_TAGS.DOOR_SETTINGS);
     revalidatePath("/erp");
     return { success: true };
   } catch (err: any) {

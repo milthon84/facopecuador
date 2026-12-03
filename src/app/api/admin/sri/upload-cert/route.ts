@@ -1,5 +1,7 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { NextRequest, NextResponse } from "next/server";
+import { revalidateTag } from "next/cache";
+import { CACHE_TAGS } from "@/lib/catalog-cache";
 import { parseCertInfo } from "@/lib/sri-sign";
 
 export const dynamic = "force-dynamic";
@@ -57,6 +59,8 @@ export async function POST(req: NextRequest) {
     } else {
       await supabase.from("sri_configs").insert(updates);
     }
+
+    revalidateTag(CACHE_TAGS.SRI_CONFIG);
 
     return NextResponse.json({
       success: true,

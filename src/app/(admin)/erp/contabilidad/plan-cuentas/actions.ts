@@ -2,7 +2,8 @@
 
 import { createAdminClient } from "@/lib/supabase/admin";
 import { assertWritePermission } from "@/lib/auth-action";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
+import { CACHE_TAGS } from "@/lib/catalog-cache";
 
 export type AccountFormData = {
   id?: string;
@@ -75,6 +76,7 @@ export async function saveAccountAction(data: AccountFormData) {
           return { success: false, error: error?.message || "Error al reactivar la cuenta." };
         }
 
+        revalidateTag(CACHE_TAGS.ACCOUNTS);
         revalidatePath("/erp/contabilidad/plan-cuentas");
         revalidatePath("/erp/contabilidad");
         return { success: true, account: reactivated, reactivated: true };
@@ -101,6 +103,7 @@ export async function saveAccountAction(data: AccountFormData) {
       return { success: false, error: error?.message || "Error al crear la cuenta." };
     }
 
+    revalidateTag(CACHE_TAGS.ACCOUNTS);
     revalidatePath("/erp/contabilidad/plan-cuentas");
     revalidatePath("/erp/contabilidad");
     return { success: true, account: created };
@@ -162,6 +165,7 @@ export async function saveAccountAction(data: AccountFormData) {
     return { success: false, error: error?.message || "Error al actualizar la cuenta." };
   }
 
+  revalidateTag(CACHE_TAGS.ACCOUNTS);
   revalidatePath("/erp/contabilidad/plan-cuentas");
   revalidatePath("/erp/contabilidad");
   return { success: true, account: updated };
@@ -180,6 +184,7 @@ export async function toggleAccountActiveAction(id: string, active: boolean) {
     return { success: false, error: error.message };
   }
 
+  revalidateTag(CACHE_TAGS.ACCOUNTS);
   revalidatePath("/erp/contabilidad/plan-cuentas");
   revalidatePath("/erp/contabilidad");
   revalidatePath("/erp/gastos");
@@ -237,6 +242,7 @@ export async function deleteAccountAction(id: string) {
     return { success: false, error: delErr.message || "Error al eliminar la cuenta." };
   }
 
+  revalidateTag(CACHE_TAGS.ACCOUNTS);
   revalidatePath("/erp/contabilidad/plan-cuentas");
   revalidatePath("/erp/contabilidad");
   revalidatePath("/erp/gastos");

@@ -2,6 +2,13 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { canAccess, getFirstAllowedPath, hasPermission } from "@/lib/roles";
 import type { UserRole } from "@/lib/roles";
+import {
+  extractSessionFromCookies,
+  hashAccessToken,
+  signVerifiedUserHeader,
+  VERIFIED_USER_HEADER,
+  type MinimalSessionUser,
+} from "@/lib/auth-cookie";
 
 function addSecurityHeaders(res: NextResponse): NextResponse {
   res.headers.set("X-Frame-Options", "DENY");
@@ -14,340 +21,257 @@ function addSecurityHeaders(res: NextResponse): NextResponse {
   return res;
 }
 
-function buildSupabaseClient(req: NextRequest, res: NextResponse) {
+type CookieMutation = { name: string; value: string; options?: any };
+
+function buildSupabaseClient(req: NextRequest, pendingCookies: CookieMutation[]) {
   return createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
     {
       cookies: {
-        getAll() { return req.cookies.getAll(); },
+        getAll() {
+          return req.cookies.getAll();
+        },
         setAll(cookiesToSet) {
-          cookiesToSet.forEach(({ name, value, options }) =>
-            res.cookies.set(name, value, options)
-          );
+          for (const c of cookiesToSet) {
+            pendingCookies.push(c);
+          }
         },
       },
     }
   );
 }
 
-function isWritePath(pathname: string): boolean {
-  const normalized = pathname.toLowerCase();
-  return (
-    normalized.endsWith("/nueva") ||
-    normalized.includes("/nueva/") ||
-    normalized.endsWith("/nuevo") ||
-    normalized.includes("/nuevo/") ||
-    normalized.endsWith("/crear") ||
-    normalized.includes("/crear/") ||
-    normalized.endsWith("/editar-ficha") ||
-    normalized.endsWith("/atencion") ||
-    normalized.includes("/atencion/") ||
-    normalized.endsWith("/transacciones/crear")
-  );
-}
-
-function getModifyPathForPathname(pathname: string): string {
-  if (pathname.startsWith("/erp/cursos/profesores")) {
-    return "/erp/cursos/profesores/modificar";
-  }
-  if (pathname.startsWith("/erp/cursos/alumnos")) {
-    return "/erp/cursos/alumnos/modificar";
-  }
-  if (pathname.startsWith("/erp/cursos/clases")) {
-    return "/erp/cursos/clases/modificar";
-  }
-  if (pathname.startsWith("/erp/cursos/facturacion")) {
-    return "/erp/cursos/facturacion/modificar";
-  }
-  if (pathname.startsWith("/erp/cursos/avisos")) {
-    return "/erp/cursos/avisos/modificar";
-  }
-  if (pathname.startsWith("/erp/cursos")) {
-    return "/erp/cursos/modificar";
-  }
-  if (pathname.startsWith("/erp/pacientes")) {
-    return "/erp/pacientes/modificar";
-  }
-  if (pathname.startsWith("/erp/inventario")) {
-    return "/erp/inventario/modificar";
-  }
-  if (pathname.startsWith("/erp/caja-general")) {
-    return "/erp/caja-general/modificar";
-  }
-  if (pathname.startsWith("/erp/caja-chica")) {
-    return "/erp/caja-chica/modificar";
-  }
-  if (pathname.startsWith("/erp/cuentas-por-cobrar")) {
-    return "/erp/cuentas-por-cobrar/modificar";
-  }
-  if (pathname.startsWith("/erp/cuentas-por-pagar")) {
-    return "/erp/cuentas-por-pagar/modificar";
-  }
-  if (pathname.startsWith("/erp/bancos")) {
-    return "/erp/bancos/modificar";
-  }
-  if (pathname.startsWith("/erp/activos")) {
-    return "/erp/activos/modificar";
-  }
-  if (pathname.startsWith("/erp/facturacion/config")) {
-    return "/erp/facturacion/config/modificar";
-  }
-  if (pathname.startsWith("/erp/facturacion")) {
-    return "/erp/facturacion/modificar";
-  }
-  if (pathname.startsWith("/erp/gastos")) {
-    return "/erp/gastos/modificar";
-  }
-  if (pathname.startsWith("/erp/contabilidad")) {
-    return "/erp/contabilidad/modificar";
-  }
-  if (pathname.startsWith("/erp/usuarios")) {
-    return "/erp/usuarios/modificar";
-  }
-  if (pathname.startsWith("/erp/horarios")) {
-    return "/erp/horarios/modificar";
-  }
-  if (pathname.startsWith("/erp/bloqueos")) {
-    return "/erp/bloqueos/modificar";
-  }
-  if (pathname.startsWith("/erp/categorias")) {
-    return "/erp/categorias/modificar";
-  }
-  if (pathname.startsWith("/erp/unidades")) {
-    return "/erp/unidades/modificar";
-  }
-  if (pathname.startsWith("/erp/servicios")) {
-    return "/erp/servicios/modificar";
-  }
-  if (pathname.startsWith("/erp/calendario")) {
-    return "/erp/calendario/modificar";
-  }
-  return "/erp/modificar";
-}
-
-// Verifica acceso usando permisos almacenados en DB.
-// Si la tabla no existe aún, hace fallback al canAccess hardcodeado.
-async function checkAccess(
-  supabase: any,
-  role: string,
-  pathname: string,
-  dbPaths: string[] | null
-): Promise<boolean> {
-  if (role === "admin") return true;
-
-  try {
-    const paths: string[] = dbPaths ?? (
-      (await supabase.from("role_permissions").select("path").eq("role_name", role)).data || []
-    ).map((p: { path: string }) => p.path);
-
-    return hasPermission(role, pathname, paths);
-  } catch {
-    // Fallback: usa la función hardcodeada si la DB no está disponible
-    return canAccess(role as UserRole, pathname);
-  }
-}
-
-// In-memory cache para role_permissions en middleware (TTL: 60s)
+// Caché en memoria para role_permissions en middleware (TTL: 60s)
 const rolePermsCache = new Map<string, { paths: string[]; expiresAt: number }>();
 
-// Fallback para obtener usuario desde cookies/JWT en caso de timeout de red con Supabase Auth
-function getUserFromCookieFallback(req: NextRequest): any | null {
-  try {
-    const cookies = req.cookies.getAll();
-    const tokenChunks: { index: number; value: string }[] = [];
-    let singleToken: string | null = null;
+// Caché en memoria para sesiones ya verificadas con Supabase Auth (TTL: 60s)
+const VERIFIED_TOKEN_TTL_MS = 60_000;
+const MAX_TOKEN_CACHE_ENTRIES = 500;
+const verifiedTokenCache = new Map<string, { user: MinimalSessionUser; expiresAt: number }>();
 
-    for (const c of cookies) {
-      if (c.name.includes("-auth-token")) {
-        if (c.name.includes(".")) {
-          const idx = parseInt(c.name.split(".").pop() || "", 10);
-          if (!isNaN(idx)) tokenChunks.push({ index: idx, value: c.value });
-        } else {
-          singleToken = c.value;
-        }
-      }
-    }
-
-    let cookieVal = "";
-    if (singleToken) {
-      cookieVal = singleToken;
-    } else if (tokenChunks.length > 0) {
-      tokenChunks.sort((a, b) => a.index - b.index);
-      cookieVal = tokenChunks.map((c) => c.value).join("");
-    }
-
-    if (!cookieVal) return null;
-
-    const parsed = JSON.parse(decodeURIComponent(cookieVal));
-    if (parsed?.user) return parsed.user;
-    if (parsed?.access_token) {
-      const parts = parsed.access_token.split(".");
-      if (parts.length === 3) {
-        const payloadJson = Buffer.from(parts[1], "base64").toString("utf-8");
-        const payload = JSON.parse(payloadJson);
-        if (payload.exp && payload.exp * 1000 > Date.now()) {
-          return {
-            id: payload.sub,
-            email: payload.email,
-            app_metadata: payload.app_metadata || {},
-            user_metadata: payload.user_metadata || {},
-          };
-        }
-      }
-    }
-  } catch (e) {
-    // ignore
+function setCachedToken(key: string, user: MinimalSessionUser, expMs: number | null) {
+  if (verifiedTokenCache.size >= MAX_TOKEN_CACHE_ENTRIES) {
+    const firstKey = verifiedTokenCache.keys().next().value;
+    if (firstKey) verifiedTokenCache.delete(firstKey);
   }
-  return null;
+  const now = Date.now();
+  const maxLifetime = now + VERIFIED_TOKEN_TTL_MS;
+  const expiresAt = expMs ? Math.min(maxLifetime, expMs) : maxLifetime;
+  if (expiresAt > now) {
+    verifiedTokenCache.set(key, { user, expiresAt });
+  }
+}
+
+async function resolveAuthenticatedUser(
+  req: NextRequest,
+  pendingCookies: CookieMutation[]
+): Promise<{ user: MinimalSessionUser | null; getSupabase: () => any }> {
+  let lazySupabase: any = null;
+  const getSupabase = () => {
+    if (!lazySupabase) {
+      lazySupabase = buildSupabaseClient(req, pendingCookies);
+    }
+    return lazySupabase;
+  };
+
+  // 1. Extraer access_token y usuario desde cookies (soporta base64- y chunks)
+  const extracted = extractSessionFromCookies(req.cookies.getAll());
+  if (extracted.accessToken) {
+    const tokenKey = await hashAccessToken(extracted.accessToken);
+    const cached = verifiedTokenCache.get(tokenKey);
+    if (cached && Date.now() < cached.expiresAt) {
+      return { user: cached.user, getSupabase };
+    }
+
+    // 2. Validar con Supabase Auth (una vez cada 60s por token)
+    try {
+      const supabase = getSupabase();
+      const { data, error } = await supabase.auth.getUser(extracted.accessToken);
+      if (data?.user && !error) {
+        const verified: MinimalSessionUser = {
+          id: data.user.id,
+          email: data.user.email,
+          app_metadata: data.user.app_metadata || {},
+          user_metadata: data.user.user_metadata || {},
+        };
+        setCachedToken(tokenKey, verified, extracted.expMs);
+        return { user: verified, getSupabase };
+      }
+    } catch (err) {
+      console.warn("Timeout/error validando token en middleware, usando fallback JWT:", err);
+      if (extracted.user) {
+        return { user: extracted.user, getSupabase };
+      }
+    }
+  }
+
+  // 3. Si no había access_token vigente en cookie (ej. requiere refresh), intentar getUser() completo
+  try {
+    const supabase = getSupabase();
+    const { data } = await supabase.auth.getUser();
+    if (data?.user) {
+      const verified: MinimalSessionUser = {
+        id: data.user.id,
+        email: data.user.email,
+        app_metadata: data.user.app_metadata || {},
+        user_metadata: data.user.user_metadata || {},
+      };
+      return { user: verified, getSupabase };
+    }
+  } catch (err) {
+    console.error("Error fetching user in middleware:", err);
+    if (extracted.user) {
+      return { user: extracted.user, getSupabase };
+    }
+  }
+
+  return { user: null, getSupabase };
+}
+
+function finalizeResponse(res: NextResponse, pendingCookies: CookieMutation[]): NextResponse {
+  for (const { name, value, options } of pendingCookies) {
+    res.cookies.set(name, value, options);
+  }
+  return addSecurityHeaders(res);
 }
 
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
+
+  // Nunca permitir que el cliente inyecte la cabecera interna de usuario verificado
   const requestHeaders = new Headers(req.headers);
+  requestHeaders.delete(VERIFIED_USER_HEADER);
   requestHeaders.set("x-pathname", pathname);
 
-  const res = NextResponse.next({
-    request: {
-      headers: requestHeaders,
-    }
-  });
-
-  addSecurityHeaders(res);
+  const pendingCookies: CookieMutation[] = [];
 
   // ── Proteger rutas del panel de administración ─────────────────────────
   if (pathname.startsWith("/erp") && pathname !== "/erp/login" && pathname !== "/erp/reset-password") {
-    // 1. Validar rápidamente con el JWT firmado de la cookie (0ms)
-    let user = getUserFromCookieFallback(req);
-
-    // 2. Si no hay token en cookie o ya expiró, consultar Supabase Auth
-    if (!user) {
-      const supabase = buildSupabaseClient(req, res);
-      try {
-        const { data } = await supabase.auth.getUser();
-        user = data.user;
-      } catch (err) {
-        console.error("Error fetching user in middleware path check:", err);
-      }
-    }
+    const { user, getSupabase } = await resolveAuthenticatedUser(req, pendingCookies);
 
     if (!user) {
       const url = req.nextUrl.clone();
       url.pathname = "/erp/login";
       url.searchParams.set("redirect", pathname);
-      const redirect = NextResponse.redirect(url);
-      addSecurityHeaders(redirect);
-      return redirect;
+      return finalizeResponse(NextResponse.redirect(url), pendingCookies);
     }
 
     const requireChange = user.user_metadata?.require_password_change === true;
     if (requireChange && pathname !== "/erp/cambiar-contrasena") {
       const url = req.nextUrl.clone();
       url.pathname = "/erp/cambiar-contrasena";
-      const redirect = NextResponse.redirect(url);
-      addSecurityHeaders(redirect);
-      return redirect;
+      return finalizeResponse(NextResponse.redirect(url), pendingCookies);
     }
 
     if (!requireChange && pathname === "/erp/cambiar-contrasena") {
       const url = req.nextUrl.clone();
       url.pathname = "/erp";
-      const redirect = NextResponse.redirect(url);
-      addSecurityHeaders(redirect);
-      return redirect;
+      return finalizeResponse(NextResponse.redirect(url), pendingCookies);
+    }
+
+    // Firmar usuario verificado para que Layout/RSC/Server Actions lo lean en 0ms sin repetir auth.getUser()
+    const signedUser = await signVerifiedUserHeader(user);
+    if (signedUser) {
+      requestHeaders.set(VERIFIED_USER_HEADER, signedUser);
     }
 
     // Permitir el acceso a cambiar contraseña para usuarios autenticados sin verificar role_permissions
     if (pathname === "/erp/cambiar-contrasena") {
-      return res;
+      const res = NextResponse.next({ request: { headers: requestHeaders } });
+      return finalizeResponse(res, pendingCookies);
     }
 
     const role = (user.app_metadata?.role as string) ?? "recepcionista";
 
-    let dbPaths: string[] | null = null;
     if (role !== "admin") {
       const now = Date.now();
+      let dbPaths: string[] | null = null;
       const cached = rolePermsCache.get(role);
       if (cached && now < cached.expiresAt) {
         dbPaths = cached.paths;
       } else {
         try {
-          const supabase = buildSupabaseClient(req, res);
+          const supabase = getSupabase();
           const { data } = await supabase
             .from("role_permissions")
             .select("path")
             .eq("role_name", role);
           if (data) {
-            dbPaths = data.map((p: any) => p.path);
-            rolePermsCache.set(role, { paths: dbPaths, expiresAt: now + 60000 });
+            const paths: string[] = data.map((p: any) => String(p.path));
+            dbPaths = paths;
+            rolePermsCache.set(role, { paths, expiresAt: now + 60000 });
           }
-        } catch {}
+        } catch {
+          // Fallback silencioso a canAccess
+        }
+      }
+
+      const allowed = dbPaths !== null
+        ? hasPermission(role, pathname, dbPaths)
+        : canAccess(role as UserRole, pathname);
+
+      if (!allowed) {
+        const targetPath = getFirstAllowedPath(role, dbPaths);
+        if (targetPath !== pathname) {
+          const url = req.nextUrl.clone();
+          url.pathname = targetPath;
+          if (pathname !== "/erp") {
+            url.searchParams.set("denied", "1");
+          }
+          return finalizeResponse(NextResponse.redirect(url), pendingCookies);
+        }
       }
     }
 
-    const supabase = buildSupabaseClient(req, res);
-    if (!(await checkAccess(supabase, role, pathname, dbPaths))) {
-      const targetPath = getFirstAllowedPath(role, dbPaths);
-      if (targetPath !== pathname) {
-        const url = req.nextUrl.clone();
-        url.pathname = targetPath;
-        if (pathname !== "/erp") {
-          url.searchParams.set("denied", "1");
-        }
-        const redirect = NextResponse.redirect(url);
-        addSecurityHeaders(redirect);
-        return redirect;
-      }
-    }
+    const res = NextResponse.next({ request: { headers: requestHeaders } });
+    return finalizeResponse(res, pendingCookies);
   }
 
   // ── Proteger rutas API del panel admin ─────────────────────────────────
   if (pathname.startsWith("/api/admin")) {
-    let user = getUserFromCookieFallback(req);
-    if (!user) {
-      const supabase = buildSupabaseClient(req, res);
-      try {
-        const { data } = await supabase.auth.getUser();
-        user = data.user;
-      } catch (err) {
-        console.error("Error fetching user in middleware API check:", err);
-      }
-    }
+    const { user } = await resolveAuthenticatedUser(req, pendingCookies);
 
     if (!user) {
-      return NextResponse.json(
-        { error: "No autorizado" },
-        { status: 401, headers: res.headers }
+      return finalizeResponse(
+        NextResponse.json({ error: "No autorizado" }, { status: 401 }),
+        pendingCookies
       );
     }
 
     if (user.user_metadata?.require_password_change === true) {
-      return NextResponse.json(
-        { error: "Cambio de contraseña requerido" },
-        { status: 403, headers: res.headers }
+      return finalizeResponse(
+        NextResponse.json({ error: "Cambio de contraseña requerido" }, { status: 403 }),
+        pendingCookies
       );
     }
 
     const role = (user.app_metadata?.role as string) ?? "recepcionista";
-    const adminOnlyApis = [
-      "/api/admin/usuarios",
-      "/api/admin/auditoria",
-    ];
-    if (adminOnlyApis.some(r => pathname.startsWith(r)) && role !== "admin") {
-      return NextResponse.json(
-        { error: "Acceso denegado: se requiere rol admin" },
-        { status: 403, headers: res.headers }
+    const adminOnlyApis = ["/api/admin/usuarios", "/api/admin/auditoria"];
+    if (adminOnlyApis.some((r) => pathname.startsWith(r)) && role !== "admin") {
+      return finalizeResponse(
+        NextResponse.json({ error: "Acceso denegado: se requiere rol admin" }, { status: 403 }),
+        pendingCookies
       );
     }
+
+    const signedUser = await signVerifiedUserHeader(user);
+    if (signedUser) {
+      requestHeaders.set(VERIFIED_USER_HEADER, signedUser);
+    }
+
+    const res = NextResponse.next({ request: { headers: requestHeaders } });
+    return finalizeResponse(res, pendingCookies);
   }
 
-  return res;
+  const res = NextResponse.next({ request: { headers: requestHeaders } });
+  return addSecurityHeaders(res);
 }
 
 export const config = {
   matcher: [
     "/erp/:path*",
     "/api/admin/:path*",
-    "/((?!_next/static|_next/image|favicon.ico|logo.png).*)",
+    "/((?!_next/static|_next/image|api/storage|images|favicon.ico|logo.png|icon.png|apple-icon.png).*)",
   ],
 };

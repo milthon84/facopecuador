@@ -6,6 +6,7 @@ import { getMyAttendanceTodayAction } from "@/app/(admin)/erp/asistencia/actions
 import AttendancePunchModal from "./AttendancePunchModal";
 import type { AttendanceOfficeSettings, AttendancePunch } from "@/lib/attendance";
 import { ecuadorTimeOf } from "@/lib/ecuador-time";
+import { useErpHeaderState } from "./ErpHeaderStateProvider";
 
 interface Props {
   variant?: "header" | "menu" | "sidebar";
@@ -28,31 +29,38 @@ export default function AttendancePunchHeaderButton({
   variant = "sidebar",
   className = "",
 }: Props) {
-  const [loading, setLoading] = useState(true);
+  const shared = useErpHeaderState();
+  const [localLoading, setLocalLoading] = useState(!shared);
   const [modalOpen, setModalOpen] = useState(false);
   const [punchType, setPunchType] = useState<"in" | "out">("in");
-  const [officeSettings, setOfficeSettings] = useState<AttendanceOfficeSettings>(DEFAULT_OFFICE_SETTINGS);
-  const [punches, setPunches] = useState<AttendancePunch[]>([]);
+  const [localOfficeSettings, setLocalOfficeSettings] = useState<AttendanceOfficeSettings>(DEFAULT_OFFICE_SETTINGS);
+  const [localPunches, setLocalPunches] = useState<AttendancePunch[]>([]);
 
   useEffect(() => {
-    loadStatus();
-  }, []);
+    if (!shared) {
+      loadStatus();
+    }
+  }, [shared]);
 
   async function loadStatus() {
     try {
       const res = await getMyAttendanceTodayAction();
       if (res.success) {
-        setPunches(res.punches || []);
+        setLocalPunches(res.punches || []);
         if (res.officeSettings) {
-          setOfficeSettings(res.officeSettings);
+          setLocalOfficeSettings(res.officeSettings);
         }
       }
     } catch (e) {
       console.warn("No se pudo cargar estado de asistencia:", e);
     } finally {
-      setLoading(false);
+      setLocalLoading(false);
     }
   }
+
+  const loading = shared ? shared.attendanceLoading : localLoading;
+  const officeSettings = shared ? shared.officeSettings : localOfficeSettings;
+  const punches = shared ? shared.punches : localPunches;
 
   const lastPunch = punches.length > 0 ? punches[punches.length - 1] : null;
   const hasCheckedIn = punches.some((p) => p.punch_type === "in");
@@ -69,7 +77,11 @@ export default function AttendancePunchHeaderButton({
   }
 
   function handlePunchSuccess(newPunch: AttendancePunch) {
-    setPunches((prev) => [...prev, newPunch]);
+    if (shared) {
+      shared.appendPunch(newPunch);
+    } else {
+      setLocalPunches((prev) => [...prev, newPunch]);
+    }
   }
 
   if (loading) {

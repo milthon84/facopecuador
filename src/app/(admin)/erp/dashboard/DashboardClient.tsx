@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   Calendar,
   CheckCircle2,
@@ -147,6 +148,11 @@ interface Props {
   expenses?: DoctorExpenseData[];
   otherInvoices?: OtherInvoiceData[];
   coworkingRentals?: CoworkingRentalData[];
+  loadedYear?: number | "all";
+  initialPeriod?: PeriodType;
+  initialDay?: string;
+  initialMonth?: string;
+  initialYear?: number;
 }
 
 const COURSE_STATUS_CONFIG: Record<string, { label: string; cls: string }> = {
@@ -181,9 +187,15 @@ export default function DashboardClient({
   expenses = [],
   otherInvoices = [],
   coworkingRentals = [],
+  loadedYear = "all",
+  initialPeriod = "month",
+  initialDay,
+  initialMonth,
+  initialYear,
 }: Props) {
+  const router = useRouter();
   // Period Mode
-  const [period, setPeriod] = useState<PeriodType>("month");
+  const [period, setPeriod] = useState<PeriodType>(initialPeriod);
   const [coworkingViewMode, setCoworkingViewMode] = useState<"spaces" | "rentals">("spaces");
   const [clinicViewMode, setClinicViewMode] = useState<"doctors" | "breakdown">("doctors");
   const [expandedDoctorId, setExpandedDoctorId] = useState<string | null>(null);
@@ -195,13 +207,44 @@ export default function DashboardClient({
     return new Date().toLocaleDateString("en-CA", { timeZone: "America/Guayaquil" });
   }, []);
 
-  const [selectedDay, setSelectedDay] = useState<string>(todayStr);
-  const [selectedMonth, setSelectedMonth] = useState<string>(todayStr.slice(0, 7)); // YYYY-MM
-  const [selectedYear, setSelectedYear] = useState<number>(new Date().getFullYear());
+  const [selectedDay, setSelectedDay] = useState<string>(initialDay || todayStr);
+  const [selectedMonth, setSelectedMonth] = useState<string>(initialMonth || todayStr.slice(0, 7)); // YYYY-MM
+  const [selectedYear, setSelectedYear] = useState<number>(initialYear || new Date().getFullYear());
 
   // Custom range
   const [customStart, setCustomStart] = useState<string>(todayStr);
   const [customEnd, setCustomEnd] = useState<string>(todayStr);
+
+  // Si el usuario selecciona una fecha o rango fuera de la ventana cargada, recargar datos del servidor para ese año (o todo)
+  useEffect(() => {
+    if (loadedYear === "all") return;
+    let targetYear = selectedYear;
+    if (period === "day" || period === "week") {
+      targetYear = Number(selectedDay.slice(0, 4));
+    } else if (period === "month") {
+      targetYear = Number(selectedMonth.slice(0, 4));
+    } else if (period === "custom") {
+      const sy = Number(customStart.slice(0, 4));
+      const ey = Number(customEnd.slice(0, 4));
+      if (sy !== ey || sy !== loadedYear) {
+        const params = new URLSearchParams();
+        params.set("year", "all");
+        params.set("period", "custom");
+        router.replace(`/erp/dashboard?${params.toString()}`);
+        return;
+      }
+      targetYear = sy;
+    }
+
+    if (targetYear && targetYear !== loadedYear) {
+      const params = new URLSearchParams();
+      params.set("year", String(targetYear));
+      params.set("period", period);
+      if (period === "day" || period === "week") params.set("day", selectedDay);
+      if (period === "month") params.set("month", selectedMonth);
+      router.replace(`/erp/dashboard?${params.toString()}`);
+    }
+  }, [loadedYear, period, selectedDay, selectedMonth, selectedYear, customStart, customEnd, router]);
 
   // Helper date calculations
   const { dateRange, periodLabel } = useMemo(() => {

@@ -1,5 +1,5 @@
 import { createAdminClient } from "@/lib/supabase/admin";
-import { createClient } from "@/lib/supabase/server";
+import { getCachedUserAndPermissions } from "@/lib/auth-cache";
 import { redirect } from "next/navigation";
 import { ShieldCheck, LogIn, LogOut, PlusCircle, Edit2, Trash2, XCircle, Download, Upload } from "lucide-react";
 import type { UserRole } from "@/lib/roles";
@@ -33,14 +33,13 @@ export default async function AuditoriaPage({
 }: {
   searchParams: Promise<{ resource?: string; action?: string; page?: string }>;
 }) {
-  const searchParams = await searchParamsPromise;
-  // Solo admin
-  const sessionSupabase = createClient();
-  const { data: { user: sessionUser } } = await sessionSupabase.auth.getUser();
-  const sessionRole = (sessionUser?.app_metadata?.role as UserRole) ?? "admin";
-  if (sessionRole !== "admin") redirect("/erp");
-
   const supabase = createAdminClient();
+  const [searchParams, authData] = await Promise.all([
+    searchParamsPromise,
+    getCachedUserAndPermissions(),
+  ]);
+
+  if (authData.role !== "admin") redirect("/erp");
 
   const page = Number(searchParams.page || 1);
   const pageSize = 50;

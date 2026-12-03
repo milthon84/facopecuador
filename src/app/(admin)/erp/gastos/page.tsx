@@ -1,5 +1,6 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { assertPermission, hasWritePermission } from "@/lib/auth-action";
+import { getCachedClosures } from "@/lib/catalog-cache";
 import { resolveExpenseArea, resolveFacturaSriClave } from "@/lib/expense-areas";
 import { FacturaRecibida } from "@/lib/expense-types";
 import GastosListClient from "./GastosListClient";
@@ -11,9 +12,11 @@ export default async function GastosPage({
 }: {
   searchParams: Promise<{ month?: string; area?: string }>;
 }) {
-  await assertPermission("/erp/gastos");
-  const canEdit = await hasWritePermission("/erp/gastos");
-  const searchParams = await searchParamsPromise;
+  const [, canEdit, searchParams] = await Promise.all([
+    assertPermission("/erp/gastos"),
+    hasWritePermission("/erp/gastos"),
+    searchParamsPromise,
+  ]);
   const supabase = createAdminClient();
 
   // Mes activo (default: mes actual)
@@ -45,42 +48,18 @@ export default async function GastosPage({
     months.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`);
   }
 
-  // 1. Facturas SRI pendientes correspondientes al mes activo (o las más recientes si es "todos")
-  let pendingFacturasMes: FacturaRecibida[] = [];
-  try {
-    let recQuery = supabase
-      .from("facturas_recibidas")
-      .select("*")
-      .or("estado_facop.eq.pendiente,estado_facop.is.null")
-      .order("fecha_emision", { ascending: false });
+  let recQuery = supabase
+    .from("facturas_recibidas")
+    .select("*")
+    .or("estado_facop.eq.pendiente,estado_facop.is.null")
+    .order("fecha_emision", { ascending: false });
 
-    if (!isAllMonths) {
-      recQuery = recQuery.gte("fecha_emision", from).lte("fecha_emision", to);
-    } else {
-      recQuery = recQuery.limit(100);
-    }
-
-    const { data: recData } = await recQuery;
-    if (recData) pendingFacturasMes = recData as FacturaRecibida[];
-  } catch (err) {
-    console.warn("Error consultando facturas_recibidas del mes:", err);
+  if (!isAllMonths) {
+    recQuery = recQuery.gte("fecha_emision", from).lte("fecha_emision", to);
+  } else {
+    recQuery = recQuery.limit(100);
   }
 
-  // 2. Facturas SRI disponibles globalmente para relacionar a gastos huérfanos
-  let allAvailableFacturas: FacturaRecibida[] = [];
-  try {
-    const { data: allRecData } = await supabase
-      .from("facturas_recibidas")
-      .select("*")
-      .or("estado_facop.eq.pendiente,estado_facop.is.null")
-      .order("fecha_emision", { ascending: false })
-      .limit(150);
-    if (allRecData) allAvailableFacturas = allRecData as FacturaRecibida[];
-  } catch (err) {
-    console.warn("Error consultando facturas disponibles:", err);
-  }
-
-  // 3. Consultas principales: Cierres y Gastos
   let expensesQuery = supabase
     .from("expenses")
     .select("*")
@@ -91,40 +70,70 @@ export default async function GastosPage({
     expensesQuery = expensesQuery.gte("expense_date", from).lte("expense_date", to);
   }
 
+  // Ejecutar TODAS las consultas principales y cierres cacheados en paralelo
   const [
-    { data: monthlyRecords },
-    { data: annualRecords },
+    recMonthRes,
+    allRecRes,
+    closures,
     { data: expenses },
   ] = await Promise.all([
-    supabase.from("monthly_closures").select("period").eq("status", "closed"),
-    supabase.from("annual_closures").select("year").eq("status", "closed"),
+    Promise.resolve(recQuery).catch((err) => {
+      console.warn("Error consultando facturas_recibidas del mes:", err);
+      return { data: null };
+    }),
+    Promise.resolve(
+      supabase
+        .from("facturas_recibidas")
+        .select("*")
+        .or("estado_facop.eq.pendiente,estado_facop.is.null")
+        .order("fecha_emision", { ascending: false })
+        .limit(150)
+    ).catch((err) => {
+      console.warn("Error consultando facturas disponibles:", err);
+      return { data: null };
+    }),
+    getCachedClosures(),
     expensesQuery,
   ]);
 
-  const monthlyClosedList = (monthlyRecords ?? []).map((c: any) => c.period as string);
-  const annualClosedYearsList = (annualRecords ?? []).map((a: any) => Number(a.year));
+  let pendingFacturasMes: FacturaRecibida[] = (recMonthRes?.data as FacturaRecibida[]) || [];
+  let allAvailableFacturas: FacturaRecibida[] = (allRecRes?.data as FacturaRecibida[]) || [];
 
-  // Reconciliación automática y mapeo bidireccional de facturas vinculadas
+  const monthlyClosedList = closures.monthlyClosed;
+  const annualClosedYearsList = closures.annualClosed;
+
+  // Reconciliación automática y mapeo bidireccional de facturas vinculadas (en paralelo si aplican ambas)
   const registeredClavesSet = new Set<string>();
   const facturasByExpenseId = new Map<string, string>();
   const expenseIds = (expenses ?? []).map((e: any) => e.id);
+  const pendingClaves = pendingFacturasMes.map((f) => f.clave_acceso).filter(Boolean);
 
-  if (expenseIds.length > 0) {
-    try {
-      const { data: linkedFacs } = await supabase
-        .from("facturas_recibidas")
-        .select("expense_id, clave_acceso")
-        .in("expense_id", expenseIds);
-      if (linkedFacs) {
-        for (const lf of linkedFacs) {
-          if (lf.expense_id && lf.clave_acceso) {
-            facturasByExpenseId.set(lf.expense_id, lf.clave_acceso);
-            registeredClavesSet.add(lf.clave_acceso);
-          }
-        }
+  const [linkedFacsRes, matchedDbExpensesRes] = await Promise.all([
+    expenseIds.length > 0
+      ? Promise.resolve(
+          supabase
+            .from("facturas_recibidas")
+            .select("expense_id, clave_acceso")
+            .in("expense_id", expenseIds)
+        ).catch(() => ({ data: null }))
+      : Promise.resolve({ data: null }),
+    pendingClaves.length > 0
+      ? Promise.resolve(
+          supabase
+            .from("expenses")
+            .select("id, factura_recibida_clave_acceso, notes")
+            .eq("status", "registered")
+            .in("factura_recibida_clave_acceso", pendingClaves)
+        ).catch(() => ({ data: null }))
+      : Promise.resolve({ data: null }),
+  ]);
+
+  if (linkedFacsRes?.data) {
+    for (const lf of linkedFacsRes.data as any[]) {
+      if (lf.expense_id && lf.clave_acceso) {
+        facturasByExpenseId.set(lf.expense_id, lf.clave_acceso);
+        registeredClavesSet.add(lf.clave_acceso);
       }
-    } catch (err) {
-      console.warn("No se pudo consultar facturas_recibidas por expense_id:", err);
     }
   }
 
@@ -139,23 +148,10 @@ export default async function GastosPage({
     };
   });
 
-  const pendingClaves = pendingFacturasMes.map((f) => f.clave_acceso).filter(Boolean);
-  if (pendingClaves.length > 0) {
-    try {
-      const { data: matchedDbExpenses } = await supabase
-        .from("expenses")
-        .select("id, factura_recibida_clave_acceso, notes")
-        .eq("status", "registered")
-        .in("factura_recibida_clave_acceso", pendingClaves);
-
-      if (matchedDbExpenses) {
-        for (const exp of matchedDbExpenses) {
-          const c = resolveFacturaSriClave(exp);
-          if (c) registeredClavesSet.add(c);
-        }
-      }
-    } catch {
-      // Ignorar si la columna no existe en desarrollo
+  if (matchedDbExpensesRes?.data) {
+    for (const exp of matchedDbExpensesRes.data as any[]) {
+      const c = resolveFacturaSriClave(exp);
+      if (c) registeredClavesSet.add(c);
     }
   }
 
@@ -171,14 +167,13 @@ export default async function GastosPage({
     }
 
     if (toUpdate.length > 0) {
-      try {
-        await supabase
+      // Sincronizar en segundo plano para no bloquear la renderización del listado
+      void Promise.resolve(
+        supabase
           .from("facturas_recibidas")
           .update({ estado_facop: "registrado" })
-          .in("clave_acceso", toUpdate);
-      } catch (err) {
-        console.warn("No se pudo actualizar estado_facop en lote:", err);
-      }
+          .in("clave_acceso", toUpdate)
+      ).catch(() => {});
 
       pendingFacturasMes = pendingFacturasMes.filter(
         (f) => !registeredClavesSet.has(f.clave_acceso)

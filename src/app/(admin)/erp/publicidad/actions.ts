@@ -2,7 +2,7 @@
 
 import { createAdminClient } from "@/lib/supabase/admin";
 import { assertWritePermission } from "@/lib/auth-action";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import { optimizeImageForWeb } from "@/lib/image-optimizer";
 import { warmLocalStorageCache } from "@/lib/storage-cache-server";
 
@@ -311,6 +311,7 @@ export async function savePostAction(formData: FormData): Promise<{ success: boo
       }
     }
 
+    revalidateTag("public-home");
     revalidatePath("/");
     revalidatePath("/noticias");
     revalidatePath("/erp/publicidad");
@@ -357,6 +358,7 @@ export async function deletePostAction(id: string): Promise<{ success: boolean; 
       return { success: false, error: `Error al eliminar el artículo: ${error.message}` };
     }
 
+    revalidateTag("public-home");
     revalidatePath("/");
     revalidatePath("/noticias");
     revalidatePath("/erp/publicidad");
@@ -420,6 +422,7 @@ export async function togglePostStatusAction(id: string, currentStatus: string):
       return { success: false, error: `Error al cambiar el estado: ${error.message}` };
     }
 
+    revalidateTag("public-home");
     revalidatePath("/");
     revalidatePath("/noticias");
     revalidatePath("/erp/publicidad");

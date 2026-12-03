@@ -1,5 +1,5 @@
 import { createAdminClient } from "@/lib/supabase/admin";
-import { createClient } from "@/lib/supabase/server";
+import { getCachedUserAndPermissions } from "@/lib/auth-cache";
 import { redirect } from "next/navigation";
 import { Shield, Plus, ShieldCheck, Sparkles, Layers } from "lucide-react";
 import NuevoRolModal from "@/components/NuevoRolModal";
@@ -13,15 +13,14 @@ type RolePermission = {
 };
 
 export default async function RolesPage() {
-  const sessionSupabase = createClient();
-  const { data: { user } } = await sessionSupabase.auth.getUser();
-  if ((user?.app_metadata?.role as string) !== "admin") redirect("/erp");
-
   const supabase = createAdminClient();
-  const [{ data: roles }, { data: allPerms }] = await Promise.all([
+  const [authData, { data: roles }, { data: allPerms }] = await Promise.all([
+    getCachedUserAndPermissions(),
     supabase.from("system_roles").select("*").order("created_at"),
     supabase.from("role_permissions").select("role_name, path"),
   ]);
+
+  if (authData.role !== "admin") redirect("/erp");
 
   const permMap = new Map<string, Set<string>>();
   ((allPerms as RolePermission[]) || []).forEach((p) => {

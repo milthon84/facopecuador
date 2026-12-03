@@ -250,13 +250,6 @@ export default async function AlumnosPage({
   updateExpiredCourses(supabase).catch(() => {});
 
   if (studentId) {
-    // Sincronizar automáticamente cualquier módulo faltante para este alumno antes de cargar su información
-    try {
-      await syncMissingModuleInscriptions(supabase, { studentId });
-    } catch (e: any) {
-      console.error("[alumnos/page.tsx] Error sincronizando módulos:", e?.message);
-    }
-
     // === VISTA DE DETALLE DEL ALUMNO ===
     const [studentRes, enrollmentsRes, attendanceRes, allCoursesRes] = await Promise.all([
       supabase.from("alumnos").select("*").eq("id", studentId).single(),

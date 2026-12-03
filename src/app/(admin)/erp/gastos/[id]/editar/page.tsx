@@ -4,8 +4,10 @@ import { revalidatePath } from "next/cache";
 import Link from "next/link";
 import { ArrowLeft, Lock } from "lucide-react";
 import { assertPermission, assertWritePermission, getUserRole } from "@/lib/auth-action";
-import { assertMonthOpen, isMonthClosed, syncExpenseBankTransaction, syncExpenseJournalEntries } from "@/lib/accounting";
-import { getExpenseAccountsCatalog, saveSupplierAccountMemory } from "@/lib/expense-accounts-server";
+import { assertMonthOpen, syncExpenseBankTransaction, syncExpenseJournalEntries } from "@/lib/accounting";
+import { getCachedActiveBankAccounts, getCachedClosures, getCachedExpenseAccountsCatalog } from "@/lib/catalog-cache";
+import { saveSupplierAccountMemory } from "@/lib/expense-accounts-server";
+import { fetchDistinctExpenseSuppliers } from "@/lib/performance-queries";
 import { insertExpenseItemsSafe } from "@/lib/expense-items-server";
 import NuevaCompraForm from "../../nuevo/NuevaCompraForm";
 import { ExpenseItemRow, FacturaRecibida, parseItemCategoryAndDesc, resolveExpenseItemCategoryDetail } from "@/lib/expense-types";
@@ -367,50 +369,47 @@ async function updateExpense(formData: FormData) {
 }
 
 export default async function EditarGastoPage({ params }: { params: Promise<{ id: string }> }) {
-  await assertPermission("/erp/gastos");
-  await assertWritePermission("/erp/gastos");
-  const userRole = await getUserRole();
+  const [, , userRole, { id }, closures] = await Promise.all([
+    assertPermission("/erp/gastos"),
+    assertWritePermission("/erp/gastos"),
+    getUserRole(),
+    params,
+    getCachedClosures(),
+  ]);
   const isAdmin  = userRole === "admin";
-
-  const { id } = await params;
   const supabase = createAdminClient();
 
-  let rawItems: any[] = [];
-  try {
-    const { data: itData } = await supabase
-      .from("expense_items")
-      .select("*")
-      .eq("expense_id", id)
-      .order("created_at", { ascending: true });
-    if (itData) rawItems = itData;
-  } catch {
-    // Si la tabla no está creada aún
-  }
-
-  let pendingFacturas: FacturaRecibida[] = [];
-  try {
-    const { data: recData } = await supabase
-      .from("facturas_recibidas")
-      .select("*")
-      .or("estado_facop.eq.pendiente,estado_facop.is.null")
-      .order("fecha_emision", { ascending: false })
-      .limit(60);
-    if (recData) pendingFacturas = recData as FacturaRecibida[];
-  } catch {
-    // Si la tabla no está creada aún
-  }
-
   const [
+    itemsRes,
+    recRes,
     { data: rawExpense },
-    { data: allAccounts },
-    { data: pastExpenses },
+    allAccounts,
+    knownSuppliersList,
     accountsCatalog,
   ] = await Promise.all([
+    Promise.resolve(
+      supabase
+        .from("expense_items")
+        .select("*")
+        .eq("expense_id", id)
+        .order("created_at", { ascending: true })
+    ).catch(() => ({ data: null })),
+    Promise.resolve(
+      supabase
+        .from("facturas_recibidas")
+        .select("*")
+        .or("estado_facop.eq.pendiente,estado_facop.is.null")
+        .order("fecha_emision", { ascending: false })
+        .limit(60)
+    ).catch(() => ({ data: null })),
     supabase.from("expenses").select("*").eq("id", id).single(),
-    supabase.from("bank_accounts").select("id, bank_name, account_number, account_type, notes").eq("is_active", true).order("bank_name"),
-    supabase.from("expenses").select("supplier_ruc, supplier_name").not("supplier_ruc", "is", null).not("supplier_name", "is", null).order("created_at", { ascending: false }),
-    getExpenseAccountsCatalog(),
+    getCachedActiveBankAccounts(),
+    fetchDistinctExpenseSuppliers(supabase),
+    getCachedExpenseAccountsCatalog(),
   ]);
+
+  const rawItems: any[] = (itemsRes?.data as any[]) || [];
+  const pendingFacturas: FacturaRecibida[] = (recRes?.data as FacturaRecibida[]) || [];
 
   if (!rawExpense) notFound();
   const expense = rawExpense as any;
@@ -636,22 +635,14 @@ export default async function EditarGastoPage({ params }: { params: Promise<{ id
     });
   }
 
-  const isClosed = await isMonthClosed(expense.expense_date);
+  const expPeriod = expense.expense_date ? String(expense.expense_date).slice(0, 7) : "";
+  const expYear = expense.expense_date ? Number(String(expense.expense_date).slice(0, 4)) : 0;
+  const isClosed =
+    closures.monthlyClosed.includes(expPeriod) ||
+    closures.annualClosed.includes(expYear);
 
   const bankAccounts = (allAccounts || []).filter((a: any) => a.account_type !== "caja");
   const cajaAccounts = (allAccounts || []).filter((a: any) => a.account_type === "caja");
-
-  const knownSuppliersMap: Record<string, string> = {};
-  const knownSuppliersList: { ruc: string; name: string }[] = [];
-
-  (pastExpenses || []).forEach((exp: any) => {
-    const ruc = exp.supplier_ruc?.trim();
-    const name = exp.supplier_name?.trim();
-    if (ruc && name && !knownSuppliersMap[ruc]) {
-      knownSuppliersMap[ruc] = name;
-      knownSuppliersList.push({ ruc, name });
-    }
-  });
 
   return (
     <div className="max-w-4xl mx-auto space-y-3.5">

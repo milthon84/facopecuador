@@ -22,7 +22,8 @@ import {
   Clock,
 } from "lucide-react";
 import { assertPermission, assertWritePermission, hasWritePermission } from "@/lib/auth-action";
-import { assertMonthOpen, isMonthClosed, syncExpenseJournalEntries, formatPaymentRefTag } from "@/lib/accounting";
+import { getCachedClosures } from "@/lib/catalog-cache";
+import { assertMonthOpen, syncExpenseJournalEntries, formatPaymentRefTag } from "@/lib/accounting";
 import { getOfficialExpenseAccountName } from "@/lib/expense-accounts";
 import {
   resolveExpenseArea,
@@ -101,39 +102,77 @@ const DOC_TYPE_CONFIG: Record<
 };
 
 export default async function GastoDetailPage({ params }: { params: Promise<{ id: string }> }) {
-  await assertPermission("/erp/gastos");
-  const canEdit = await hasWritePermission("/erp/gastos");
-  const { id } = await params;
+  const [, canEdit, { id }, closures] = await Promise.all([
+    assertPermission("/erp/gastos"),
+    hasWritePermission("/erp/gastos"),
+    params,
+    getCachedClosures(),
+  ]);
   const supabase = createAdminClient();
 
-  let items: ExpenseItem[] = [];
-  try {
-    const { data: itemsData } = await supabase
-      .from("expense_items")
-      .select("*")
-      .eq("expense_id", id)
-      .order("created_at", { ascending: true });
-    if (itemsData) items = itemsData as ExpenseItem[];
-  } catch {
-    // Si la tabla no está creada aún
-  }
+  // Ejecutar consultas principales del gasto, ítems, factura por expense_id y asientos en paralelo
+  const [itemsRes, expenseRes, facByExpRes, journalRes] = await Promise.all([
+    Promise.resolve(
+      supabase
+        .from("expense_items")
+        .select("*")
+        .eq("expense_id", id)
+        .order("created_at", { ascending: true })
+    ).catch(() => ({ data: null })),
+    supabase
+      .from("expenses")
+      .select("*, bank_accounts(bank_name, account_number, notes)")
+      .eq("id", id)
+      .single(),
+    Promise.resolve(
+      supabase
+        .from("facturas_recibidas")
+        .select("*")
+        .eq("expense_id", id)
+        .maybeSingle()
+    ).catch(() => ({ data: null })),
+    Promise.resolve(
+      supabase
+        .from("journal_entries")
+        .select(`
+          id,
+          entry_number,
+          entry_code,
+          entry_date,
+          description,
+          reference_type,
+          reference_id,
+          status,
+          created_at,
+          journal_lines (
+            id,
+            account_code,
+            account_name,
+            debit,
+            credit,
+            description
+          )
+        `)
+        .eq("reference_type", "expense")
+        .eq("reference_id", id)
+        .order("created_at", { ascending: true })
+    ).catch((jErr) => {
+      console.warn("No se pudieron consultar asientos de journal_entries:", jErr);
+      return { data: null };
+    }),
+  ]);
 
-  const { data: rawExpense } = await supabase
-    .from("expenses")
-    .select("*, bank_accounts(bank_name, account_number, notes)")
-    .eq("id", id)
-    .single();
-
+  const items: ExpenseItem[] = (itemsRes?.data as ExpenseItem[]) || [];
+  const rawExpense = expenseRes.data;
   if (!rawExpense) notFound();
   const expense = rawExpense as any;
 
-  // Consultar factura SRI vinculada si existe
-  let linkedFactura: FacturaRecibida | null = null;
-  let clave = resolveFacturaSriClave(expense);
+  let linkedFactura: FacturaRecibida | null = (facByExpRes?.data as FacturaRecibida) || null;
+  let clave = resolveFacturaSriClave(expense) || linkedFactura?.clave_acceso || null;
   const resolvedAuthNumber = clave || resolveExpenseAuthorization(expense);
 
-  // 1. Por clave de acceso SRI
-  if (clave && clave.length === 49) {
+  // Fallback solo si no vino vinculada por expense_id
+  if (!linkedFactura && clave && clave.length === 49) {
     try {
       const { data: fac } = await supabase
         .from("facturas_recibidas")
@@ -145,25 +184,6 @@ export default async function GastoDetailPage({ params }: { params: Promise<{ id
       }
     } catch {
       // Ignorar si la tabla no está disponible
-    }
-  }
-
-  // 2. Por expense_id en facturas_recibidas
-  if (!linkedFactura) {
-    try {
-      const { data: facByExp } = await supabase
-        .from("facturas_recibidas")
-        .select("*")
-        .eq("expense_id", id)
-        .maybeSingle();
-      if (facByExp) {
-        linkedFactura = facByExp as FacturaRecibida;
-        if (!clave && linkedFactura.clave_acceso) {
-          clave = linkedFactura.clave_acceso;
-        }
-      }
-    } catch {
-      // Ignorar
     }
   }
 
@@ -193,14 +213,12 @@ export default async function GastoDetailPage({ params }: { params: Promise<{ id
     if (linkedFactura.estado_facop !== "registrado" || linkedFactura.expense_id !== expense.id) {
       linkedFactura.estado_facop = "registrado";
       linkedFactura.expense_id = expense.id;
-      try {
-        await supabase
+      void Promise.resolve(
+        supabase
           .from("facturas_recibidas")
           .update({ estado_facop: "registrado", expense_id: expense.id })
-          .eq("clave_acceso", clave);
-      } catch (syncErr) {
-        console.warn("No se pudo sincronizar estado_facop de factura recibida:", syncErr);
-      }
+          .eq("clave_acceso", clave)
+      ).catch(() => {});
     }
   }
 
@@ -243,45 +261,16 @@ export default async function GastoDetailPage({ params }: { params: Promise<{ id
     },
   ];
 
-  const isClosed = await isMonthClosed(expense.expense_date);
+  const expPeriod = expense.expense_date ? String(expense.expense_date).slice(0, 7) : "";
+  const expYear = expense.expense_date ? Number(String(expense.expense_date).slice(0, 4)) : 0;
+  const isClosed =
+    closures.monthlyClosed.includes(expPeriod) ||
+    closures.annualClosed.includes(expYear);
   const receiptUrl = resolveReceiptUrl(expense);
   const paymentReceiptUrl = resolvePaymentReceiptUrl(expense);
   const visibleNotes = cleanVisibleNotes(expense.notes);
 
-  // Consultar asientos contables registrados para este gasto (Causación y Pago si existe)
-  let journalEntries: JournalEntryItem[] = [];
-  try {
-    const { data: rawEntries } = await supabase
-      .from("journal_entries")
-      .select(`
-        id,
-        entry_number,
-        entry_code,
-        entry_date,
-        description,
-        reference_type,
-        reference_id,
-        status,
-        created_at,
-        journal_lines (
-          id,
-          account_code,
-          account_name,
-          debit,
-          credit,
-          description
-        )
-      `)
-      .eq("reference_type", "expense")
-      .eq("reference_id", id)
-      .order("created_at", { ascending: true });
-
-    if (rawEntries && rawEntries.length > 0) {
-      journalEntries = rawEntries as any[];
-    }
-  } catch (jErr) {
-    console.warn("No se pudieron consultar asientos de journal_entries:", jErr);
-  }
+  let journalEntries: JournalEntryItem[] = (journalRes?.data as any[]) || [];
 
   // Si no hay asientos físicos en journal_entries (gastos previos), sincronizar y persistir automáticamente
   if (journalEntries.length === 0 && expense.status === "registered") {

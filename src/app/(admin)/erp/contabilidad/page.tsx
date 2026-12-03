@@ -2,6 +2,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import Link from "next/link";
 import { BookOpen, TrendingUp, TrendingDown, Scale, FileBarChart2, Receipt, FileSpreadsheet, DollarSign, Lock, Building2, ShieldCheck, ListTree, FileCheck2, Calendar, CheckCircle2, Download } from "lucide-react";
 import { assertPermission, hasWritePermission } from "@/lib/auth-action";
+import { getCachedAccounts, getCachedClosures } from "@/lib/catalog-cache";
+import { fetchAggregatedBalancesBefore } from "@/lib/performance-queries";
 import { formatAsientoCode, formatEgresoCode, formatIngresoCode } from "@/lib/accounting-codes";
 import ExportarExcelContableButton from "./ExportarExcelContableButton";
 import { getOfficialExpenseAccountName } from "@/lib/expense-accounts";
@@ -150,9 +152,14 @@ export default async function ContabilidadPage({
 }: {
   searchParams: Promise<{ tab?: string; period?: string; view?: string }>;
 }) {
-  await assertPermission("/erp/contabilidad");
-  const canWrite = await hasWritePermission("/erp/contabilidad");
-  const searchParams = await searchParamsPromise;
+  const [, canWrite, searchParams, closures, rawAccounts] = await Promise.all([
+    assertPermission("/erp/contabilidad"),
+    hasWritePermission("/erp/contabilidad"),
+    searchParamsPromise,
+    getCachedClosures(),
+    getCachedAccounts(),
+  ]);
+
   const tab    = searchParams.tab    ?? "diario";
   const view   = searchParams.view   ?? "tree";
   const now    = new Date();
@@ -170,17 +177,6 @@ export default async function ContabilidadPage({
 
   const supabase = createAdminClient();
 
-  // Cargar cierres mensuales, cierres anuales y catálogo de cuentas contables NIIF
-  const [
-    { data: monthlyRecords },
-    { data: annualRecords },
-    { data: rawAccounts },
-  ] = await Promise.all([
-    supabase.from("monthly_closures").select("period").eq("status", "closed"),
-    supabase.from("annual_closures").select("year").eq("status", "closed"),
-    supabase.from("accounts").select("code, name, is_movement, type, subtype, parent_code, active").order("code", { ascending: true }),
-  ]);
-
   const movementAccounts = (rawAccounts ?? [])
     .filter((a: any) => a.is_movement !== false && a.subtype !== "grupo")
     .map((a: any) => ({
@@ -189,81 +185,62 @@ export default async function ContabilidadPage({
       type: a.type,
     }));
 
-  const monthlyClosedSet = new Set((monthlyRecords ?? []).map((c: any) => c.period));
-  const annualClosedYears = new Set((annualRecords ?? []).map((a: any) => Number(a.year)));
+  const monthlyClosedSet = new Set(closures.monthlyClosed);
+  const annualClosedYears = new Set(closures.annualClosed);
 
-  // Cargar asientos del período con sus líneas
-  let entriesQuery = supabase
-    .from("journal_entries")
-    .select("*, lines:journal_lines(*)")
-    .eq("status", "posted")
-    .order("entry_date", { ascending: true })
-    .order("created_at", { ascending: true });
-
-  let rawPrevLines: any[] = [];
-
+  let from = "";
+  let to = "";
   if (!isAllPeriod) {
     const [year, month] = period.split("-").map(Number);
-    const from = `${year}-${String(month).padStart(2, "0")}-01`;
+    from = `${year}-${String(month).padStart(2, "0")}-01`;
     const lastDay = new Date(year, month, 0).getDate();
-    const to = `${year}-${String(month).padStart(2, "0")}-${String(lastDay).padStart(2, "0")}`;
-    entriesQuery = entriesQuery.gte("entry_date", from).lte("entry_date", to);
+    to = `${year}-${String(month).padStart(2, "0")}-${String(lastDay).padStart(2, "0")}`;
+  }
 
-    // Consulta de saldos anteriores con paginación para evitar el límite de 1.000 filas de PostgREST
-    const PAGE_SIZE = 1000;
-    let pageIdx = 0;
-    let keepFetching = true;
+  const fetchEntries = async () => {
+    const result: any[] = [];
+    let entriesPageIdx = 0;
+    let keepFetchingEntries = true;
 
-    while (keepFetching) {
-      const fromRange = pageIdx * PAGE_SIZE;
-      const toRange = fromRange + PAGE_SIZE - 1;
-      const { data: pageLines, error } = await supabase
-        .from("journal_lines")
-        .select("account_code, account_name, debit, credit, journal_entries!inner(entry_date, status)")
-        .lt("journal_entries.entry_date", from)
-        .eq("journal_entries.status", "posted")
-        .range(fromRange, toRange);
+    while (keepFetchingEntries) {
+      let entriesQuery = supabase
+        .from("journal_entries")
+        .select("*, lines:journal_lines(*)")
+        .eq("status", "posted")
+        .order("entry_date", { ascending: true })
+        .order("created_at", { ascending: true });
 
-      if (error || !pageLines || pageLines.length === 0) {
-        keepFetching = false;
+      if (!isAllPeriod) {
+        entriesQuery = entriesQuery.gte("entry_date", from).lte("entry_date", to);
+      }
+
+      const fromRange = entriesPageIdx * 1000;
+      const toRange = fromRange + 999;
+      const { data: pageEntries, error } = await entriesQuery.range(fromRange, toRange);
+
+      if (error || !pageEntries || pageEntries.length === 0) {
+        keepFetchingEntries = false;
       } else {
-        rawPrevLines.push(...pageLines);
-        if (pageLines.length < PAGE_SIZE) {
-          keepFetching = false;
+        result.push(...pageEntries);
+        if (pageEntries.length < 1000) {
+          keepFetchingEntries = false;
         } else {
-          pageIdx++;
+          entriesPageIdx++;
         }
       }
     }
-  }
+    return result;
+  };
 
-  const entries: any[] = [];
-  let entriesPageIdx = 0;
-  let keepFetchingEntries = true;
-
-  while (keepFetchingEntries) {
-    const fromRange = entriesPageIdx * 1000;
-    const toRange = fromRange + 999;
-    const { data: pageEntries, error } = await entriesQuery.range(fromRange, toRange);
-
-    if (error || !pageEntries || pageEntries.length === 0) {
-      keepFetchingEntries = false;
-    } else {
-      entries.push(...pageEntries);
-      if (pageEntries.length < 1000) {
-        keepFetchingEntries = false;
-      } else {
-        entriesPageIdx++;
-      }
-    }
-  }
-
-  // Cargar datos ATS si la pestaña activa es ATS
-  let atsVentas: any[] = [];
-  let atsCompras: any[] = [];
-
-  if (tab === "ats") {
-    const [atsYear, atsMonth] = (period === "all" ? `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}` : period).split("-").map(Number);
+  const fetchAtsData = async () => {
+    if (tab !== "ats") return { atsVentas: [] as any[], atsCompras: [] as any[] };
+    const [atsYear, atsMonth] = (
+      period === "all"
+        ? `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`
+        : period
+    )
+      .split("-")
+      .map(Number);
     const atsFrom = period === "all" ? "2024-01-01" : new Date(atsYear, atsMonth - 1, 1).toISOString().split("T")[0];
     const atsTo   = period === "all" ? new Date().toISOString().split("T")[0] : new Date(atsYear, atsMonth, 0).toISOString().split("T")[0];
 
@@ -284,9 +261,19 @@ export default async function ContabilidadPage({
         .order("expense_date"),
     ]);
 
-    atsVentas = invs ?? [];
-    atsCompras = exps ?? [];
-  }
+    return {
+      atsVentas: invs ?? [],
+      atsCompras: exps ?? [],
+    };
+  };
+
+  const [rawPrevLines, entries, atsData] = await Promise.all([
+    !isAllPeriod ? fetchAggregatedBalancesBefore(supabase, from) : Promise.resolve([]),
+    fetchEntries(),
+    fetchAtsData(),
+  ]);
+
+  const { atsVentas, atsCompras } = atsData;
 
   const allEntries = entries ?? [];
 

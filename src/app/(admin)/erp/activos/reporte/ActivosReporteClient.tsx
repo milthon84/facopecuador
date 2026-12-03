@@ -17,7 +17,6 @@ import {
   Eye,
   Info
 } from "lucide-react";
-import * as XLSX from "xlsx";
 import {
   AssetInput,
   CategoryReportGroup,
@@ -79,14 +78,15 @@ export default function ActivosReporteClient({ dbAssets, defaultYear = 2026 }: P
   }, [currentAssets]);
 
   // Exportar a Excel
-  const handleExportExcel = () => {
+  const handleExportExcel = async () => {
     try {
       setIsExporting(true);
+      const XLSX = await import("xlsx");
       const wb = XLSX.utils.book_new();
 
       // Construir la hoja del reporte actual
       const titlePrefix = dataSource === "db" ? "FACOP S.A. - ACTIVOS FIJOS" : "FACOP S.A. - MODELO ADJUNTO";
-      const ws = buildFixedAssetsWorksheet(groups, grandTotal, selectedYear, titlePrefix);
+      const ws = buildFixedAssetsWorksheet(XLSX, groups, grandTotal, selectedYear, titlePrefix);
       
       const sheetName = `Cédula Activos ${selectedYear}`;
       XLSX.utils.book_append_sheet(wb, ws, sheetName);
@@ -94,7 +94,7 @@ export default function ActivosReporteClient({ dbAssets, defaultYear = 2026 }: P
       // Si estamos en activos del sistema, agregar también la hoja del modelo de referencia
       if (dataSource === "db") {
         const refCalc = buildCategoryGroups(SAMPLE_ATTACHED_ASSETS, selectedYear);
-        const wsRef = buildFixedAssetsWorksheet(refCalc.groups, refCalc.grandTotal, selectedYear, "FACOP S.A. - MODELO ADJUNTO");
+        const wsRef = buildFixedAssetsWorksheet(XLSX, refCalc.groups, refCalc.grandTotal, selectedYear, "FACOP S.A. - MODELO ADJUNTO");
         XLSX.utils.book_append_sheet(wb, wsRef, `Modelo Referencia ${selectedYear}`);
       }
 

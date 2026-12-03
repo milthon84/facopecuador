@@ -1,11 +1,13 @@
 import { createAdminClient } from "@/lib/supabase/admin";
-import { createClient } from "@/lib/supabase/server";
+import { getVerifiedUser } from "@/lib/auth-cache";
+import { getCachedActiveBankAccounts, getCachedExpenseAccountsCatalog } from "@/lib/catalog-cache";
+import { fetchDistinctExpenseSuppliers } from "@/lib/performance-queries";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { createExpenseJournalEntry, createExpensePaymentJournalEntry, assertMonthOpen, formatPaymentRefTag } from "@/lib/accounting";
-import { getExpenseAccountsCatalog, saveSupplierAccountMemory } from "@/lib/expense-accounts-server";
+import { saveSupplierAccountMemory } from "@/lib/expense-accounts-server";
 import { insertExpenseItemsSafe } from "@/lib/expense-items-server";
 import NuevaCompraForm from "./NuevaCompraForm";
 import { assertWritePermission, getUserRole } from "@/lib/auth-action";
@@ -20,9 +22,8 @@ async function saveExpense(formData: FormData) {
   const expense_date = formData.get("expense_date") as string;
   await assertMonthOpen(expense_date);
 
-  const supabase   = createAdminClient();
-  const authClient = createClient();
-  const { data: { user } } = await authClient.auth.getUser();
+  const supabase = createAdminClient();
+  const user = await getVerifiedUser();
 
   const rawSubtotal0  = Number(formData.get("subtotal_0") || 0);
   const rawSubtotal15 = Number(formData.get("subtotal_15") || 0);
@@ -455,75 +456,55 @@ export default async function NuevoGastoPage({
 }: {
   searchParams?: Promise<{ factura?: string }>;
 }) {
-  await assertWritePermission("/erp/gastos");
-  const userRole = await getUserRole();
+  const [, userRole, searchParams] = await Promise.all([
+    assertWritePermission("/erp/gastos"),
+    getUserRole(),
+    searchParamsPromise ? searchParamsPromise : Promise.resolve({} as { factura?: string }),
+  ]);
   const isAdmin  = userRole === "admin";
-  const searchParams = searchParamsPromise ? await searchParamsPromise : {};
   const today    = new Date().toISOString().split("T")[0];
   const supabase = createAdminClient();
 
-  let pendingFacturas: FacturaRecibida[] = [];
-  try {
-    const { data: recData } = await supabase
-      .from("facturas_recibidas")
-      .select("*")
-      .or("estado_facop.eq.pendiente,estado_facop.is.null")
-      .order("fecha_emision", { ascending: false })
-      .limit(60);
-    if (recData) pendingFacturas = recData as FacturaRecibida[];
-  } catch {
-    // Si la tabla no está creada aún
-  }
-
   const [
-    { data: allAccounts },
-    { data: pastExpenses },
+    recRes,
+    allAccounts,
+    knownSuppliersList,
     accountsCatalog,
+    specificFacRes,
   ] = await Promise.all([
-    supabase
-      .from("bank_accounts")
-      .select("id, bank_name, account_number, account_type, notes")
-      .eq("is_active", true)
-      .order("bank_name"),
-    supabase
-      .from("expenses")
-      .select("supplier_ruc, supplier_name")
-      .not("supplier_ruc", "is", null)
-      .not("supplier_name", "is", null)
-      .order("created_at", { ascending: false }),
-    getExpenseAccountsCatalog(),
-  ]);
-
-  // Si se solicitó una factura específica por URL y no está en la lista de pendientes
-  if (searchParams.factura && !pendingFacturas.some((f) => f.clave_acceso === searchParams.factura)) {
-    try {
-      const { data: specificFac } = await supabase
+    Promise.resolve(
+      supabase
         .from("facturas_recibidas")
         .select("*")
-        .eq("clave_acceso", searchParams.factura)
-        .maybeSingle();
-      if (specificFac) {
-        pendingFacturas = [specificFac as FacturaRecibida, ...pendingFacturas];
-      }
-    } catch {
-      // Ignorar si la tabla no existe aún
-    }
+        .or("estado_facop.eq.pendiente,estado_facop.is.null")
+        .order("fecha_emision", { ascending: false })
+        .limit(60)
+    ).catch(() => ({ data: null })),
+    getCachedActiveBankAccounts(),
+    fetchDistinctExpenseSuppliers(supabase),
+    getCachedExpenseAccountsCatalog(),
+    searchParams.factura
+      ? Promise.resolve(
+          supabase
+            .from("facturas_recibidas")
+            .select("*")
+            .eq("clave_acceso", searchParams.factura)
+            .maybeSingle()
+        ).catch(() => ({ data: null }))
+      : Promise.resolve({ data: null }),
+  ]);
+
+  let pendingFacturas: FacturaRecibida[] = (recRes?.data as FacturaRecibida[]) || [];
+  if (
+    searchParams.factura &&
+    specificFacRes?.data &&
+    !pendingFacturas.some((f) => f.clave_acceso === searchParams.factura)
+  ) {
+    pendingFacturas = [specificFacRes.data as FacturaRecibida, ...pendingFacturas];
   }
 
   const bankAccounts = (allAccounts || []).filter((a: any) => a.account_type !== "caja");
   const cajaAccounts = (allAccounts || []).filter((a: any) => a.account_type === "caja");
-
-  const knownSuppliersMap: Record<string, string> = {};
-  const knownSuppliersList: { ruc: string; name: string }[] = [];
-
-  (pastExpenses || []).forEach((exp: any) => {
-    const ruc = exp.supplier_ruc?.trim();
-    const name = exp.supplier_name?.trim();
-    if (ruc && name && !knownSuppliersMap[ruc]) {
-      knownSuppliersMap[ruc] = name;
-      knownSuppliersList.push({ ruc, name });
-    }
-  });
 
   return (
     <div className="max-w-4xl mx-auto space-y-3.5">

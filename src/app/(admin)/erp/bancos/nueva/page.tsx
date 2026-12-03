@@ -1,8 +1,10 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { redirect } from "next/navigation";
+import { revalidateTag } from "next/cache";
 import Link from "next/link";
 import { ArrowLeft, Building2, Save, AlertCircle } from "lucide-react";
 import { assertPermission, assertWritePermission } from "@/lib/auth-action";
+import { CACHE_TAGS } from "@/lib/catalog-cache";
 
 export const dynamic = "force-dynamic";
 
@@ -48,6 +50,7 @@ async function createAccount(formData: FormData) {
     notes:           (formData.get("notes") as string)?.trim() || null,
   });
 
+  revalidateTag(CACHE_TAGS.BANK_ACCOUNTS);
   redirect("/erp/bancos");
 }
 

@@ -1,4 +1,4 @@
-import * as XLSX from "xlsx";
+import type * as XLSXTypes from "xlsx";
 
 export interface AssetInput {
   id: string;
@@ -373,12 +373,13 @@ export const SAMPLE_ATTACHED_ASSETS: AssetInput[] = [
  * Construye la hoja de cálculo XLSX idéntica al reporte adjunto
  */
 export function buildFixedAssetsWorksheet(
+  XLSX: typeof XLSXTypes,
   groups: CategoryReportGroup[],
   grandTotal: ReportSummaryTotals,
   targetYear: number,
   companyName: string = "FACOP S.A."
-): XLSX.WorkSheet {
-  const ws: XLSX.WorkSheet = {};
+): XLSXTypes.WorkSheet {
+  const ws: XLSXTypes.WorkSheet = {};
   const shortYear = String(targetYear).slice(-2);
 
   // Dimensiones

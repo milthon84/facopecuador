@@ -1,26 +1,24 @@
 import { createAdminClient } from "@/lib/supabase/admin";
-import { createClient } from "@/lib/supabase/server";
+import { getCachedUserAndPermissions } from "@/lib/auth-cache";
 import { assertPermission, hasWritePermission } from "@/lib/auth-action";
 import PublicidadClientPage from "./PublicidadClientPage";
 
 export const dynamic = "force-dynamic";
 
 export default async function PublicidadPage() {
-  // Verificar permisos de lectura en la ruta de gestión de publicidad
-  await assertPermission("/erp/publicidad");
-  const canEdit = await hasWritePermission("/erp/publicidad");
-
-  const sessionClient = createClient();
-  const { data: { user } } = await sessionClient.auth.getUser();
-  const isAdmin = (user?.app_metadata?.role as string) === "admin";
-
   const supabase = createAdminClient();
 
-  // Obtener artículos/noticias de todas las secciones (Cursos, Clínica, CoWorking)
-  const { data: postsData } = await supabase
-    .from("web_posts")
-    .select("*")
-    .order("created_at", { ascending: false });
+  const [, canEdit, authData, { data: postsData }] = await Promise.all([
+    assertPermission("/erp/publicidad"),
+    hasWritePermission("/erp/publicidad"),
+    getCachedUserAndPermissions(),
+    supabase
+      .from("web_posts")
+      .select("*")
+      .order("created_at", { ascending: false }),
+  ]);
+
+  const isAdmin = authData.role === "admin";
 
   const hasFacebookCredentials = !!(process.env.META_PAGE_ID && process.env.META_PAGE_ACCESS_TOKEN);
   const hasInstagramCredentials = !!(process.env.META_INSTAGRAM_BUSINESS_ACCOUNT_ID && process.env.META_PAGE_ACCESS_TOKEN);

@@ -2,6 +2,7 @@
 
 import { useState, useTransition, useMemo } from "react";
 import { useRouter } from "next/navigation";
+import dynamic from "next/dynamic";
 import {
   FileText,
   Plus,
@@ -27,7 +28,15 @@ import {
 import { proxyStorageUrl } from "@/lib/storage-proxy";
 import ConfirmDeleteButton from "@/components/ConfirmDeleteButton";
 import { savePostAction, deletePostAction, togglePostStatusAction } from "./actions";
-import AdsAnalyticsDashboard from "./AdsAnalyticsDashboard";
+
+const AdsAnalyticsDashboard = dynamic(() => import("./AdsAnalyticsDashboard"), {
+  ssr: false,
+  loading: () => (
+    <div className="bg-white border border-slate-100 rounded-2xl p-8 text-center text-sm text-slate-500 animate-pulse">
+      Cargando panel de análisis de anuncios...
+    </div>
+  ),
+});
 
 interface Props {
   initialPosts: any[];

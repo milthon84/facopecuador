@@ -9,9 +9,11 @@ export default async function BillingDashboard({
 }: {
   searchParams?: Promise<{ tab?: string; month?: string }>;
 }) {
-  await assertPermission("/erp/facturacion");
-  const canEdit = await hasWritePermission("/erp/facturacion");
-  const searchParams = searchParamsPromise ? await searchParamsPromise : {};
+  const [, canEdit, searchParams] = await Promise.all([
+    assertPermission("/erp/facturacion"),
+    hasWritePermission("/erp/facturacion"),
+    searchParamsPromise ? searchParamsPromise : Promise.resolve({} as { tab?: string; month?: string }),
+  ]);
   const activeTab = searchParams.tab || "facturas";
 
   const supabase = createAdminClient();
@@ -36,15 +38,19 @@ export default async function BillingDashboard({
     endDate = new Date(year, monthNum, 0).toISOString().split("T")[0];
   }
 
-  // 2. Consultas a Supabase
+  // 2. Consultas a Supabase en paralelo
   let invoiceQuery = supabase
     .from("invoices")
-    .select("*")
+    .select(
+      "id, invoice_number, sri_access_key, sri_status, sri_environment, sri_error_messages, client_name, client_document, issue_date, created_at, total, payment_method, payment_reference, card_voucher"
+    )
     .order("created_at", { ascending: false });
 
   let cnQuery = supabase
     .from("credit_notes")
-    .select("*")
+    .select(
+      "id, invoice_id, credit_note_number, num_doc_modificado, sri_access_key, sri_status, sri_environment, sri_error_messages, client_name, client_document, issue_date, created_at, motivo, total"
+    )
     .order("created_at", { ascending: false });
 
   if (activeMonth !== "all") {
@@ -55,67 +61,66 @@ export default async function BillingDashboard({
     cnQuery = cnQuery.limit(100);
   }
 
-  let invoices: any[] = [];
-  let cnData: any[] = [];
-  let allCreditNotes: any[] = [];
+  const [invRes, cnRes] = await Promise.all([
+    Promise.resolve(invoiceQuery).catch(() => ({ data: [] as any[] })),
+    Promise.resolve(cnQuery).catch(() => ({ data: [] as any[] })),
+  ]);
 
-  try {
-    const res = await invoiceQuery;
-    invoices = res.data || [];
-  } catch {}
+  const invoices: any[] = invRes?.data || [];
+  const cnData: any[] = cnRes?.data || [];
 
-  try {
-    const res = await cnQuery;
-    cnData = res.data || [];
-  } catch {}
-
-  try {
-    const res = await supabase
-      .from("credit_notes")
-      .select("id, invoice_id, credit_note_number, sri_status, total");
-    allCreditNotes = res.data || [];
-  } catch {}
-
-  // 3. Consultar asientos contables reales en base de datos para las facturas listadas
+  // 3. Consultar asientos contables y notas de crédito vinculadas a las facturas listadas en paralelo
   let journalEntriesByInvoiceId: Record<string, any[]> = {};
+  let allCreditNotes: any[] = [];
   if (invoices.length > 0) {
     const invIds = invoices.map((inv: any) => inv.id);
-    try {
-      const { data: dbJes } = await supabase
-        .from("journal_entries")
-        .select(`
-          id,
-          entry_number,
-          entry_code,
-          entry_date,
-          description,
-          reference_type,
-          reference_id,
-          status,
-          created_at,
-          journal_lines (
+    const [jesRes, linkedCnsRes] = await Promise.all([
+      Promise.resolve(
+        supabase
+          .from("journal_entries")
+          .select(`
             id,
-            account_code,
-            account_name,
-            debit,
-            credit,
-            description
-          )
-        `)
-        .eq("reference_type", "invoice")
-        .in("reference_id", invIds)
-        .order("created_at", { ascending: true });
+            entry_number,
+            entry_code,
+            entry_date,
+            description,
+            reference_type,
+            reference_id,
+            status,
+            created_at,
+            journal_lines (
+              id,
+              account_code,
+              account_name,
+              debit,
+              credit,
+              description
+            )
+          `)
+          .eq("reference_type", "invoice")
+          .in("reference_id", invIds)
+          .order("created_at", { ascending: true })
+      ).catch((jErr) => {
+        console.warn("Error cargando journal_entries para facturas:", jErr);
+        return { data: null };
+      }),
+      Promise.resolve(
+        supabase
+          .from("credit_notes")
+          .select("id, invoice_id, credit_note_number, sri_status, total")
+          .in("invoice_id", invIds)
+      ).catch(() => ({ data: [] as any[] })),
+    ]);
 
-      if (dbJes) {
-        for (const je of dbJes) {
-          if (!journalEntriesByInvoiceId[je.reference_id]) {
-            journalEntriesByInvoiceId[je.reference_id] = [];
-          }
-          journalEntriesByInvoiceId[je.reference_id].push(je);
+    allCreditNotes = linkedCnsRes?.data || [];
+    const dbJes = jesRes?.data;
+    if (dbJes) {
+      for (const je of dbJes) {
+        if (!journalEntriesByInvoiceId[je.reference_id]) {
+          journalEntriesByInvoiceId[je.reference_id] = [];
         }
+        journalEntriesByInvoiceId[je.reference_id].push(je);
       }
-    } catch (jErr) {
-      console.warn("Error cargando journal_entries para facturas:", jErr);
     }
   }
 

@@ -1,9 +1,10 @@
 "use server";
 
 import { createAdminClient } from "@/lib/supabase/admin";
-import { createClient } from "@/lib/supabase/server";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import { assertWritePermission } from "@/lib/auth-action";
+import { getVerifiedUser } from "@/lib/auth-cache";
+import { CACHE_TAGS } from "@/lib/catalog-cache";
 import { logAudit } from "@/lib/audit";
 import { createAnnualClosingJournalEntry, voidMonthlyClosingJournalEntry } from "@/lib/accounting";
 
@@ -16,8 +17,7 @@ export async function executeAnnualCloseAction(formData: FormData) {
   }
 
   const supabase = createAdminClient();
-  const sessionSupabase = createClient();
-  const { data: { user } } = await sessionSupabase.auth.getUser();
+  const user = await getVerifiedUser();
 
   const from = `${yearNum}-01-01`;
   const to   = `${yearNum}-12-31`;
@@ -156,6 +156,8 @@ export async function executeAnnualCloseAction(formData: FormData) {
     metadata: { year: yearNum, grossProfit, employeeProfitSharing, incomeTax, netProfit, closingEntryId },
   });
 
+  revalidateTag(CACHE_TAGS.CLOSURES);
+  revalidateTag(CACHE_TAGS.CLOSURES);
   revalidatePath("/erp/contabilidad");
   revalidatePath("/erp/contabilidad/cierre");
   revalidatePath("/erp/contabilidad/cierre-anual");
@@ -176,8 +178,7 @@ export async function reopenAnnualPeriodAction(formData: FormData) {
   }
 
   const supabase = createAdminClient();
-  const sessionSupabase = createClient();
-  const { data: { user } } = await sessionSupabase.auth.getUser();
+  const user = await getVerifiedUser();
 
   const { data: closure } = await supabase
     .from("annual_closures")
@@ -254,6 +255,7 @@ export async function reopenAnnualPeriodAction(formData: FormData) {
     metadata: { year: yearNum, reason, previous_closing_entry_id: closure.closing_entry_id },
   });
 
+  revalidateTag(CACHE_TAGS.CLOSURES);
   revalidatePath("/erp/contabilidad");
   revalidatePath("/erp/contabilidad/cierre");
   revalidatePath("/erp/contabilidad/cierre-anual");

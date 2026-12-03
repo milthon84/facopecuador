@@ -1,8 +1,10 @@
 "use server";
 
 import { createAdminClient } from "@/lib/supabase/admin";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import { assertWritePermission } from "@/lib/auth-action";
+import { getVerifiedUser } from "@/lib/auth-cache";
+import { CACHE_TAGS } from "@/lib/catalog-cache";
 import { createCajaGeneralDepositJournalEntry, assertMonthOpen } from "@/lib/accounting";
 
 export async function createBankAccountAction(data: {
@@ -41,6 +43,7 @@ export async function createBankAccountAction(data: {
 
   if (error) throw new Error(error.message || "Error al crear la cuenta bancaria.");
 
+  revalidateTag(CACHE_TAGS.BANK_ACCOUNTS);
   revalidatePath("/erp/bancos");
   return { success: true };
 }
@@ -139,7 +142,7 @@ export async function transferFromCajaAction(data: {
 
   // Generar Asiento Contable NIIF
   try {
-    const { data: { user } } = await supabase.auth.getUser();
+    const user = await getVerifiedUser();
     await createCajaGeneralDepositJournalEntry({
       amount,
       date,

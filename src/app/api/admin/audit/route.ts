@@ -5,16 +5,14 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 import { logAudit, getIpFromRequest } from "@/lib/audit";
-import { createClient } from "@/lib/supabase/server";
+import { getVerifiedUser } from "@/lib/auth-cache";
 
 export async function POST(req: NextRequest) {
   try {
-    const supabase = createClient();
     let user = null;
     try {
-      const { data } = await supabase.auth.getUser();
-      user = data?.user || null;
-    } catch (uErr) {
+      user = await getVerifiedUser();
+    } catch {
       // ignora fallo de red temporal en consulta de usuario
     }
 

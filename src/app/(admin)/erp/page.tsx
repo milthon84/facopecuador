@@ -56,31 +56,6 @@ export default async function AdminDashboard({
 }) {
   const searchParams = await searchParamsPromise;
 
-  // Verificar permisos del usuario primero
-  const authData = await getCachedUserAndPermissions();
-  const { role, allowedPaths } = authData;
-
-  const hasAgendaAccess = hasPermission(role, "/erp", allowedPaths);
-
-  if (!hasAgendaAccess) {
-    const firstAllowed = getFirstAllowedPath(role, allowedPaths);
-    if (firstAllowed !== "/erp") {
-      redirect(firstAllowed);
-    }
-
-    return (
-      <div className="flex flex-col items-center justify-center min-h-[60vh] text-center p-6">
-        <div className="w-16 h-16 bg-red-50 text-red-500 rounded-full flex items-center justify-center mb-4">
-          <ShieldAlert size={32} />
-        </div>
-        <h1 className="text-xl font-bold text-ink-900 mb-2">Acceso Denegado</h1>
-        <p className="text-sm text-ink-600 max-w-md">
-          No tienes permisos asignados para ver la Agenda ni para acceder a ningún otro módulo. Por favor, solicita a un administrador que configure los permisos de tu rol.
-        </p>
-      </div>
-    );
-  }
-
   const supabase = createAdminClient();
 
   // Determinar la fecha objetivo en timezone Ecuador
@@ -109,15 +84,40 @@ export default async function AdminDashboard({
         weekday: "long",
       });
 
-  // Ejecutar consulta de citas del día
-  const todayRes = await supabase
-    .from("appointments")
-    .select(
-      "id, starts_at, ends_at, status, reason, reminder_sent_at, patient:patients(id, full_name, phone, document_number, email), dental_consultation:dental_consultations(id), doctor:profesores(id, full_name, specialty, photo_url)"
-    )
-    .gte("starts_at", startOfDay)
-    .lte("starts_at", endOfDay)
-    .order("starts_at");
+  // Ejecutar autenticación/permisos y citas del día en paralelo
+  const [authData, todayRes] = await Promise.all([
+    getCachedUserAndPermissions(),
+    supabase
+      .from("appointments")
+      .select(
+        "id, starts_at, ends_at, status, reason, reminder_sent_at, patient:patients(id, full_name, phone, document_number, email), dental_consultation:dental_consultations(id), doctor:profesores(id, full_name, specialty, photo_url)"
+      )
+      .gte("starts_at", startOfDay)
+      .lte("starts_at", endOfDay)
+      .order("starts_at"),
+  ]);
+
+  const { role, allowedPaths } = authData;
+  const hasAgendaAccess = hasPermission(role, "/erp", allowedPaths);
+
+  if (!hasAgendaAccess) {
+    const firstAllowed = getFirstAllowedPath(role, allowedPaths);
+    if (firstAllowed !== "/erp") {
+      redirect(firstAllowed);
+    }
+
+    return (
+      <div className="flex flex-col items-center justify-center min-h-[60vh] text-center p-6">
+        <div className="w-16 h-16 bg-red-50 text-red-500 rounded-full flex items-center justify-center mb-4">
+          <ShieldAlert size={32} />
+        </div>
+        <h1 className="text-xl font-bold text-ink-900 mb-2">Acceso Denegado</h1>
+        <p className="text-sm text-ink-600 max-w-md">
+          No tienes permisos asignados para ver la Agenda ni para acceder a ningún otro módulo. Por favor, solicita a un administrador que configure los permisos de tu rol.
+        </p>
+      </div>
+    );
+  }
 
   const canModify = hasPermission(role, "/erp/modificar", allowedPaths);
   const canModifyBilling = hasPermission(role, "/erp/facturacion/modificar", allowedPaths);

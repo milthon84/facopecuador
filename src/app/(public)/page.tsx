@@ -1,5 +1,6 @@
 import Link from "next/link";
 import Image from "next/image";
+import { unstable_cache } from "next/cache";
 import { createAdminClient } from "@/lib/supabase/admin";
 import {
   CalendarDays,
@@ -29,16 +30,64 @@ function TikTokIcon({ size = 20 }: { size?: number }) {
   );
 }
 
-export default async function HomePage() {
-  const supabase = createAdminClient();
+const getCachedHomeData = unstable_cache(
+  async () => {
+    const supabase = createAdminClient();
+    const cutoffDate = getPublicCourseVisibilityCutoffDate();
+    const nowIso = new Date().toISOString();
 
-  // 1. Obtener configuraciones del sitio
-  const { data: settingsData } = await supabase
-    .from("web_settings")
-    .select("key, value");
+    const [settingsRes, coursesRes, postsRes] = await Promise.all([
+      supabase.from("web_settings").select("key, value"),
+      supabase
+        .from("cursos")
+        .select("id, name, description, total_cost, start_date, end_date, image_url, brochure_url, status")
+        .in("status", ["active", "in_progress", "completed"])
+        .order("start_date", { ascending: true }),
+      supabase
+        .from("web_posts")
+        .select("id, title, slug, content, image_url, video_url, created_at, category, expires_at")
+        .eq("status", "published")
+        .or(`expires_at.is.null,expires_at.gt.${nowIso}`)
+        .order("created_at", { ascending: false })
+        .limit(30),
+    ]);
+
+    let rawCourses: any[] | null = coursesRes.data;
+    if (coursesRes.error && coursesRes.error.message?.includes("brochure_url")) {
+      const fallback = await supabase
+        .from("cursos")
+        .select("id, name, description, total_cost, start_date, end_date, image_url, status")
+        .in("status", ["active", "in_progress", "completed"])
+        .order("start_date", { ascending: true });
+      rawCourses = (fallback.data || []).map((c: any) => ({ ...c, brochure_url: null }));
+    }
+
+    const courses = (rawCourses || []).filter((c) => {
+      if (c.status === "completed") {
+        return c.end_date >= cutoffDate;
+      }
+      return true;
+    });
+
+    if (postsRes.error) {
+      console.error("Error al obtener web_posts:", postsRes.error.message);
+    }
+
+    return {
+      settingsData: settingsRes.data || [],
+      courses,
+      posts: postsRes.data || [],
+    };
+  },
+  ["public-home-data"],
+  { revalidate: 1800, tags: ["public-home"] }
+);
+
+export default async function HomePage() {
+  const { settingsData, courses, posts } = await getCachedHomeData();
 
   const settings: Record<string, any> = {};
-  settingsData?.forEach((item) => {
+  settingsData.forEach((item) => {
     settings[item.key] = item.value;
   });
 
@@ -63,47 +112,6 @@ export default async function HomePage() {
     tiktok_url: "https://www.tiktok.com/@facopquito",
     address: "Quito, Ecuador"
   };
-
-  // 2. Obtener cursos públicos
-  const cutoffDate = getPublicCourseVisibilityCutoffDate();
-
-  let rawCourses: any[] | null = null;
-  const { data: initialCourses, error: coursesError } = await supabase
-    .from("cursos")
-    .select("id, name, description, total_cost, start_date, end_date, image_url, brochure_url, status")
-    .in("status", ["active", "in_progress", "completed"])
-    .order("start_date", { ascending: true });
-
-  if (coursesError && coursesError.message?.includes("brochure_url")) {
-    const fallback = await supabase
-      .from("cursos")
-      .select("id, name, description, total_cost, start_date, end_date, image_url, status")
-      .in("status", ["active", "in_progress", "completed"])
-      .order("start_date", { ascending: true });
-    rawCourses = (fallback.data || []).map((c: any) => ({ ...c, brochure_url: null }));
-  } else {
-    rawCourses = initialCourses;
-  }
-
-  const courses = (rawCourses || []).filter((c) => {
-    if (c.status === "completed") {
-      return c.end_date >= cutoffDate;
-    }
-    return true;
-  });
-
-  // 3. Obtener noticias publicadas y vigentes (no expiradas) — hasta 30
-  const { data: posts, error: postsError } = await supabase
-    .from("web_posts")
-    .select("id, title, slug, content, image_url, video_url, created_at, category, expires_at")
-    .eq("status", "published")
-    .or(`expires_at.is.null,expires_at.gt.${new Date().toISOString()}`)
-    .order("created_at", { ascending: false })
-    .limit(30);
-
-  if (postsError) {
-    console.error("Error al obtener web_posts:", postsError.message);
-  }
 
   const cursosPosts = (posts || []).filter((p) => p.category === "cursos");
   const clinicaPosts = (posts || []).filter((p) => p.category === "clinica");

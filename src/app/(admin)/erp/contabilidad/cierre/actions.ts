@@ -1,9 +1,10 @@
 "use server";
 
 import { createAdminClient } from "@/lib/supabase/admin";
-import { createClient } from "@/lib/supabase/server";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import { assertWritePermission } from "@/lib/auth-action";
+import { getVerifiedUser } from "@/lib/auth-cache";
+import { CACHE_TAGS } from "@/lib/catalog-cache";
 import { logAudit } from "@/lib/audit";
 import { createMonthlyClosingJournalEntry, voidMonthlyClosingJournalEntry } from "@/lib/accounting";
 
@@ -16,8 +17,7 @@ export async function executeMonthlyCloseAction(formData: FormData) {
   }
 
   const supabase = createAdminClient();
-  const sessionSupabase = createClient();
-  const { data: { user } } = await sessionSupabase.auth.getUser();
+  const user = await getVerifiedUser();
 
   const [year, month] = period.split("-").map(Number);
   const from = new Date(year, month - 1, 1).toISOString().split("T")[0];
@@ -119,6 +119,8 @@ export async function executeMonthlyCloseAction(formData: FormData) {
     metadata: { period, totalIncome, totalExpenses, netProfit, closingEntryId },
   });
 
+  revalidateTag(CACHE_TAGS.CLOSURES);
+  revalidateTag(CACHE_TAGS.CLOSURES);
   revalidatePath("/erp/contabilidad");
   revalidatePath("/erp/contabilidad/cierre");
 }
@@ -138,8 +140,7 @@ export async function reopenMonthlyPeriodAction(formData: FormData) {
   }
 
   const supabase = createAdminClient();
-  const sessionSupabase = createClient();
-  const { data: { user } } = await sessionSupabase.auth.getUser();
+  const user = await getVerifiedUser();
 
   // Buscar registro de cierre existente
   const { data: closure } = await supabase
@@ -205,6 +206,7 @@ export async function reopenMonthlyPeriodAction(formData: FormData) {
     metadata: { period, reason, previous_closing_entry_id: closure.closing_entry_id },
   });
 
+  revalidateTag(CACHE_TAGS.CLOSURES);
   revalidatePath("/erp/contabilidad");
   revalidatePath("/erp/contabilidad/cierre");
 }

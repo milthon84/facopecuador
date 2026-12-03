@@ -1,5 +1,5 @@
 import { createAdminClient } from "@/lib/supabase/admin";
-import { createClient } from "@/lib/supabase/server";
+import { getCachedUserAndPermissions } from "@/lib/auth-cache";
 import { redirect } from "next/navigation";
 import { UserCog, Plus, ShieldCheck, Users, ToggleLeft, ToggleRight } from "lucide-react";
 import { ROLE_LABELS, ROLE_COLORS } from "@/lib/roles";
@@ -13,27 +13,21 @@ export const dynamic = "force-dynamic";
 // ── Page ───────────────────────────────────────────────────────────────────
 
 export default async function UsuariosPage() {
-  // Verificar que el usuario actual sea admin
-  const sessionSupabase = createClient();
-  const { data: { user: sessionUser } } = await sessionSupabase.auth.getUser();
-  const sessionRole = (sessionUser?.app_metadata?.role as UserRole) ?? "admin";
-  if (sessionRole !== "admin") redirect("/erp");
-
   const supabase = createAdminClient();
 
-  // Obtener todos los usuarios de Supabase Auth
-  const { data: { users: authUsers } } = await supabase.auth.admin.listUsers();
+  const [authData, authUsersRes, profilesRes, dbRolesRes] = await Promise.all([
+    getCachedUserAndPermissions(),
+    supabase.auth.admin.listUsers(),
+    supabase.from("user_profiles").select("*"),
+    supabase.from("system_roles").select("name, label, color").order("label"),
+  ]);
 
-  // Obtener perfiles
-  const { data: profiles } = await supabase
-    .from("user_profiles")
-    .select("*");
+  const sessionUser = authData.user;
+  if (authData.role !== "admin") redirect("/erp");
 
-  // Obtener todos los roles configurados en la DB
-  const { data: dbRoles } = await supabase
-    .from("system_roles")
-    .select("name, label, color")
-    .order("label");
+  const authUsers = authUsersRes.data?.users || [];
+  const profiles = profilesRes.data;
+  const dbRoles = dbRolesRes.data;
   
   const systemRoles = dbRoles || [];
   const rolesMap = new Map(systemRoles.map((r) => [r.name, r]));

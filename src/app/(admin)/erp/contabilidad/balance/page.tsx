@@ -1,5 +1,7 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { assertPermission } from "@/lib/auth-action";
+import { getCachedAccounts, getCachedSriConfig } from "@/lib/catalog-cache";
+import { fetchAggregatedBalancesBetween } from "@/lib/performance-queries";
 import BalanceGeneralClient, { AccountItem } from "./BalanceGeneralClient";
 
 export const dynamic = "force-dynamic";
@@ -43,8 +45,10 @@ export default async function BalanceGeneralPage({
 }: {
   searchParams: Promise<{ to?: string }>;
 }) {
-  await assertPermission("/erp/contabilidad");
-  const searchParams = await searchParamsPromise;
+  const [, searchParams] = await Promise.all([
+    assertPermission("/erp/contabilidad"),
+    searchParamsPromise,
+  ]);
   const now = new Date();
   const toDate =
     searchParams.to ??
@@ -52,48 +56,13 @@ export default async function BalanceGeneralPage({
 
   const supabase = createAdminClient();
 
-  const [
-    { data: sriConfig },
-    { data: allAccounts },
-  ] = await Promise.all([
-    supabase
-      .from("sri_configs")
-      .select("razon_social, nombre_comercial, ruc")
-      .limit(1)
-      .maybeSingle(),
-    supabase
-      .from("accounts")
-      .select("code, name")
-      .eq("active", true),
+  const [sriConfig, cachedAccounts, rawLines] = await Promise.all([
+    getCachedSriConfig(),
+    getCachedAccounts(),
+    fetchAggregatedBalancesBetween(supabase, null, toDate),
   ]);
 
-  // Consultar todas las líneas contables históricas hasta la fecha con paginación
-  const rawLines: any[] = [];
-  const PAGE_SIZE = 1000;
-  let pageIdx = 0;
-  let keepFetching = true;
-
-  while (keepFetching) {
-    const fromRange = pageIdx * PAGE_SIZE;
-    const toRange = fromRange + PAGE_SIZE - 1;
-    const { data: pageLines, error } = await supabase
-      .from("journal_lines")
-      .select("account_code, account_name, debit, credit, journal_entries!inner(entry_date, status)")
-      .lte("journal_entries.entry_date", toDate)
-      .eq("journal_entries.status", "posted")
-      .range(fromRange, toRange);
-
-    if (error || !pageLines || pageLines.length === 0) {
-      keepFetching = false;
-    } else {
-      rawLines.push(...pageLines);
-      if (pageLines.length < PAGE_SIZE) {
-        keepFetching = false;
-      } else {
-        pageIdx++;
-      }
-    }
-  }
+  const allAccounts = cachedAccounts.filter((a: any) => a.active !== false);
 
   const companyName =
     sriConfig?.razon_social || sriConfig?.nombre_comercial || "FACOP - ODONTOLOGÍA INTEGRAL";

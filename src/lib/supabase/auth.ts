@@ -1,86 +1,55 @@
 import { createClient } from "./server";
-import { createAdminClient } from "./admin";
+import { getVerifiedUser } from "../auth-cache";
+import {
+  extractSessionFromCookies,
+  VERIFIED_USER_HEADER,
+  verifySignedUserHeader,
+} from "../auth-cookie";
 
 export async function getSessionUser(req: Request) {
-  const supabase = createClient();
-  
-  // 1. Intento estándar usando cookies() de Next.js
+  // 1. Reutilizar cabecera firmada por el middleware (0ms)
   try {
-    const { data: { user } } = await supabase.auth.getUser();
-    if (user) return user;
-  } catch (err) {
-    console.error("Error en getUser estándar:", err);
+    const signedHeader = req.headers.get(VERIFIED_USER_HEADER);
+    if (signedHeader) {
+      const verified = await verifySignedUserHeader(signedHeader);
+      if (verified) return verified;
+    }
+  } catch {
+    // Continuar al siguiente método
   }
 
-  // 2. Intento de fallback manual leyendo el encabezado Cookie del request
+  // 2. Intentar vía caché/sesión estándar (usa caché en memoria + cookies base64-)
+  try {
+    const user = await getVerifiedUser();
+    if (user) return user;
+  } catch (err) {
+    console.error("Error en getVerifiedUser:", err);
+  }
+
+  // 3. Fallback manual leyendo el header Cookie del Request (soporta base64- y chunks)
   try {
     const cookieHeader = req.headers.get("cookie");
     if (!cookieHeader) return null;
 
-    const cookies = cookieHeader.split(";").map(c => c.trim());
-    let combinedCookie = "";
-    
-    // Las cookies de Supabase pueden estar fragmentadas como sb-<project-ref>-auth-token.0, .1, etc.
-    const tokenChunks: { index: number; value: string }[] = [];
-    let singleToken: string | null = null;
+    const rawCookies = cookieHeader.split(";").map((c) => {
+      const eqIdx = c.indexOf("=");
+      if (eqIdx === -1) return { name: c.trim(), value: "" };
+      return {
+        name: c.slice(0, eqIdx).trim(),
+        value: c.slice(eqIdx + 1).trim(),
+      };
+    });
 
-    for (const cookie of cookies) {
-      const [name, val] = cookie.split("=");
-      if (!name || !val) continue;
-
-      if (name.includes("-auth-token")) {
-        if (name.includes(".")) {
-          const parts = name.split(".");
-          const idx = parseInt(parts[parts.length - 1], 10);
-          if (!isNaN(idx)) {
-            tokenChunks.push({ index: idx, value: val });
-          }
-        } else {
-          singleToken = val;
-        }
+    const extracted = extractSessionFromCookies(rawCookies);
+    if (extracted.accessToken) {
+      try {
+        const supabase = createClient();
+        const { data: { user }, error } = await supabase.auth.getUser(extracted.accessToken);
+        if (user && !error) return user;
+      } catch (authErr) {
+        console.warn("Supabase Auth API timed out, using decoded JWT fallback:", authErr);
       }
-    }
-
-    let cookieVal = "";
-    if (singleToken) {
-      cookieVal = decodeURIComponent(singleToken);
-    } else if (tokenChunks.length > 0) {
-      tokenChunks.sort((a, b) => a.index - b.index);
-      cookieVal = decodeURIComponent(tokenChunks.map(c => c.value).join(""));
-    }
-
-    if (cookieVal) {
-      const parsed = JSON.parse(cookieVal);
-      if (parsed?.user) {
-        return parsed.user;
-      }
-      const accessToken = parsed.access_token;
-      if (accessToken) {
-        // Intentar validar el token de acceso con Supabase
-        try {
-          const { data: { user }, error } = await supabase.auth.getUser(accessToken);
-          if (user && !error) {
-            return user;
-          }
-        } catch (authErr) {
-          console.warn("Supabase Auth API timed out, decoding local JWT token:", authErr);
-        }
-
-        // Fallback local: Decodificar el token JWT directamente si el servidor de Supabase no responde por timeout
-        const parts = accessToken.split(".");
-        if (parts.length === 3) {
-          const payloadJson = Buffer.from(parts[1], "base64").toString("utf-8");
-          const payload = JSON.parse(payloadJson);
-          if (payload.exp && payload.exp * 1000 > Date.now()) {
-            return {
-              id: payload.sub,
-              email: payload.email,
-              app_metadata: payload.app_metadata || {},
-              user_metadata: payload.user_metadata || {},
-            };
-          }
-        }
-      }
+      if (extracted.user) return extracted.user;
     }
   } catch (err) {
     console.error("Error en fallback manual de sesión:", err);

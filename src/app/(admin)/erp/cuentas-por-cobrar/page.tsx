@@ -1,6 +1,7 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { redirect } from "next/navigation";
 import { assertPermission, assertWritePermission, hasWritePermission } from "@/lib/auth-action";
+import { getCachedActiveBankAccounts } from "@/lib/catalog-cache";
 import { createInvoicePaymentJournalEntry, formatPaymentRefTag } from "@/lib/accounting";
 import { CircleDollarSign, CheckCircle2, Clock, AlertCircle, FileText, Zap } from "lucide-react";
 import Link from "next/link";
@@ -184,20 +185,26 @@ async function recordPartialPayment(formData: FormData) {
 export default async function CuentasPorCobrarPage({
   searchParams: searchParamsPromise,
 }: { searchParams: Promise<{ pay?: string }> }) {
-  await assertPermission("/erp/cuentas-por-cobrar");
-  const canEdit = await hasWritePermission("/erp/cuentas-por-cobrar");
-
-  const searchParams = await searchParamsPromise;
   const supabase = createAdminClient();
-
-  const [{ data: invoices }, { data: allPayments }, { data: bankAccounts }] = await Promise.all([
-    supabase.from("invoices")
+  const [, canEdit, searchParams, { data: invoices }, bankAccounts] = await Promise.all([
+    assertPermission("/erp/cuentas-por-cobrar"),
+    hasWritePermission("/erp/cuentas-por-cobrar"),
+    searchParamsPromise,
+    supabase
+      .from("invoices")
       .select("id, invoice_number, client_name, client_document, issue_date, total, payment_status, payment_method, sri_status")
       .in("payment_status", ["pending", "partial"])
       .order("issue_date", { ascending: true }),
-    supabase.from("invoice_payments").select("invoice_id, amount"),
-    supabase.from("bank_accounts").select("id, bank_name, account_number, account_type").eq("is_active", true).order("bank_name"),
+    getCachedActiveBankAccounts(),
   ]);
+
+  const invoiceIds = (invoices || []).map((inv) => inv.id);
+  const { data: allPayments } = invoiceIds.length > 0
+    ? await supabase
+        .from("invoice_payments")
+        .select("invoice_id, amount")
+        .in("invoice_id", invoiceIds)
+    : { data: [] };
 
   const paidMap = new Map<string, number>();
   (allPayments || []).forEach(p => {

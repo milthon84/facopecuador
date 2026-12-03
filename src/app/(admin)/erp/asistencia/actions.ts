@@ -1,13 +1,14 @@
 "use server";
 
-import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { getVerifiedUser } from "@/lib/auth-cache";
+import { CACHE_TAGS, getCachedAttendanceConfig } from "@/lib/catalog-cache";
 import { optimizeImageForWeb } from "@/lib/image-optimizer";
 import { logAudit } from "@/lib/audit";
 import { ecuadorDateOf, ecuadorTimeOf, ecuadorRangeToUtc } from "@/lib/ecuador-time";
 import { calculateDistanceMeters, evaluatePunctuality } from "@/lib/attendance";
 import type { AttendanceOfficeSettings, AttendanceShift, AttendancePunch } from "@/lib/attendance";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 
 export interface PunchActionResult {
   success: boolean;
@@ -34,8 +35,7 @@ export async function getMyAttendanceTodayAction(): Promise<{
   canPunchOut?: boolean;
 }> {
   try {
-    const sessionSupabase = createClient();
-    const { data: { user } } = await sessionSupabase.auth.getUser();
+    const user = await getVerifiedUser();
 
     if (!user) {
       return { success: false, error: "No autenticado" };
@@ -45,7 +45,7 @@ export async function getMyAttendanceTodayAction(): Promise<{
     const { fromIso, toExclusiveIso } = ecuadorRangeToUtc(today, today);
     const supabase = createAdminClient();
 
-    const [punchesRes, profileRes, settingsRes, shiftRes] = await Promise.all([
+    const [punchesRes, profileRes, cachedConfig] = await Promise.all([
       supabase
         .from("attendance_punches")
         .select("*")
@@ -58,19 +58,7 @@ export async function getMyAttendanceTodayAction(): Promise<{
         .select("full_name")
         .eq("id", user.id)
         .single(),
-      supabase
-        .from("attendance_office_settings")
-        .select("*")
-        .order("created_at", { ascending: true })
-        .limit(1)
-        .maybeSingle(),
-      supabase
-        .from("attendance_shifts")
-        .select("*")
-        .eq("is_active", true)
-        .order("created_at", { ascending: true })
-        .limit(1)
-        .maybeSingle(),
+      getCachedAttendanceConfig(),
     ]);
 
     const punches: AttendancePunch[] = punchesRes.data || [];
@@ -89,25 +77,8 @@ export async function getMyAttendanceTodayAction(): Promise<{
       },
       todayDate: today,
       punches,
-      officeSettings: settingsRes.data || {
-        id: "default",
-        office_name: "Sede Principal",
-        latitude: -0.1806532,
-        longitude: -78.4678382,
-        radius_meters: 150,
-        require_photo: true,
-        require_location: true,
-        allow_out_of_bounds: true,
-        updated_at: new Date().toISOString(),
-      },
-      activeShift: shiftRes.data || {
-        id: "default",
-        name: "Jornada Regular",
-        start_time: "08:00:00",
-        end_time: "17:00:00",
-        grace_minutes: 10,
-        is_active: true,
-      },
+      officeSettings: cachedConfig.officeSettings,
+      activeShift: cachedConfig.activeShift,
       canPunchIn,
       canPunchOut,
     };
@@ -122,8 +93,7 @@ export async function getMyAttendanceTodayAction(): Promise<{
  */
 export async function recordPunchAction(formData: FormData): Promise<PunchActionResult> {
   try {
-    const sessionSupabase = createClient();
-    const { data: { user } } = await sessionSupabase.auth.getUser();
+    const user = await getVerifiedUser();
 
     if (!user) {
       return { success: false, error: "Debes iniciar sesión para registrar tu asistencia." };
@@ -378,8 +348,7 @@ export async function updateOfficeSettingsAction(data: {
   allow_out_of_bounds: boolean;
 }): Promise<{ success: boolean; error?: string }> {
   try {
-    const sessionSupabase = createClient();
-    const { data: { user } } = await sessionSupabase.auth.getUser();
+    const user = await getVerifiedUser();
 
     if (!user) return { success: false, error: "No autenticado" };
 
@@ -432,6 +401,7 @@ export async function updateOfficeSettingsAction(data: {
         });
     }
 
+    revalidateTag(CACHE_TAGS.ATTENDANCE_SETTINGS);
     revalidatePath("/erp/asistencia");
     return { success: true };
   } catch (err: any) {
@@ -450,8 +420,7 @@ export async function updateShiftAction(data: {
   grace_minutes: number;
 }): Promise<{ success: boolean; error?: string }> {
   try {
-    const sessionSupabase = createClient();
-    const { data: { user } } = await sessionSupabase.auth.getUser();
+    const user = await getVerifiedUser();
 
     if (!user) return { success: false, error: "No autenticado" };
 
@@ -484,6 +453,7 @@ export async function updateShiftAction(data: {
       });
     }
 
+    revalidateTag(CACHE_TAGS.ATTENDANCE_SETTINGS);
     revalidatePath("/erp/asistencia");
     return { success: true };
   } catch (err: any) {
@@ -497,8 +467,7 @@ export async function updateShiftAction(data: {
  */
 export async function deletePunchAction(punchId: string): Promise<{ success: boolean; error?: string }> {
   try {
-    const sessionSupabase = createClient();
-    const { data: { user } } = await sessionSupabase.auth.getUser();
+    const user = await getVerifiedUser();
 
     if (!user) return { success: false, error: "No autenticado" };
 

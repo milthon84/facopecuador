@@ -273,13 +273,23 @@ export default async function ProfesoresPage({
     let coursesBilledTotal = 0;
 
     if (courseIds.length > 0) {
+      const { data: courseMods } = await supabase
+        .from("curso_modulos")
+        .select("id")
+        .in("course_id", courseIds);
+      const moduleIds = (courseMods || []).map((m: any) => m.id);
+
       const [moduloInscRes, enrolRes] = await Promise.all([
-        supabase
-          .from("curso_modulo_inscripciones")
-          .select("id, enrollment_id, module_id, invoice_id, billing_status, invoices:invoices(id, invoice_number, total, sri_status, created_at), curso_modulos:curso_modulos(course_id, cost)"),
+        moduleIds.length > 0
+          ? supabase
+              .from("curso_modulo_inscripciones")
+              .select("id, enrollment_id, module_id, invoice_id, billing_status, invoices:invoices(id, invoice_number, total, sri_status, created_at), curso_modulos:curso_modulos(course_id, cost)")
+              .in("module_id", moduleIds)
+          : Promise.resolve({ data: [] as any[] }),
         supabase
           .from("curso_inscripciones")
-          .select("id, course_id, status, invoice_id, invoices:invoices(id, invoice_number, total, sri_status, created_at)"),
+          .select("id, course_id, status, invoice_id, invoices:invoices(id, invoice_number, total, sri_status, created_at)")
+          .in("course_id", courseIds),
       ]);
 
       const courseStatsMap: Record<string, { totalBilled: number; invoicesCount: number; studentCount: Set<string>; invoices: any[] }> = {};

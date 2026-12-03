@@ -1,8 +1,9 @@
 "use server";
 
 import { createAdminClient } from "@/lib/supabase/admin";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import { assertWritePermission } from "@/lib/auth-action";
+import { CACHE_TAGS } from "@/lib/catalog-cache";
 
 export async function addCategoryAction(data: { name: string; prefix: string }) {
   await assertWritePermission("/erp/categorias");
@@ -17,6 +18,7 @@ export async function addCategoryAction(data: { name: string; prefix: string }) 
   const { error } = await supabase.from("inventory_categories").insert({ name, prefix });
   if (error) throw new Error(error.message || "Error al registrar la categoría.");
 
+  revalidateTag(CACHE_TAGS.INVENTORY_META);
   revalidatePath("/erp/categorias");
   return { success: true };
 }
@@ -39,6 +41,7 @@ export async function updateCategoryAction(data: { id: string; name: string; pre
 
   if (error) throw new Error(error.message || "Error al actualizar la categoría.");
 
+  revalidateTag(CACHE_TAGS.INVENTORY_META);
   revalidatePath("/erp/categorias");
   return { success: true };
 }
@@ -50,5 +53,6 @@ export async function deleteCategoryAction(formData: FormData) {
 
   const supabase = createAdminClient();
   await supabase.from("inventory_categories").delete().eq("id", id);
+  revalidateTag(CACHE_TAGS.INVENTORY_META);
   revalidatePath("/erp/categorias");
 }

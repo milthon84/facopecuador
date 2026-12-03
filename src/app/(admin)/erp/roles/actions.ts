@@ -1,14 +1,13 @@
 "use server";
 
 import { createAdminClient } from "@/lib/supabase/admin";
-import { createClient } from "@/lib/supabase/server";
 import { logAudit } from "@/lib/audit";
 import { revalidatePath } from "next/cache";
+import { getVerifiedUser, invalidateAuthCaches } from "@/lib/auth-cache";
 import { ALL_RESOURCES, getWritePathForResource } from "@/lib/roles";
 
 export async function createRoleAction(formData: FormData) {
-  const sessionSupabase = createClient();
-  const { data: { user } } = await sessionSupabase.auth.getUser();
+  const user = await getVerifiedUser();
   if ((user?.app_metadata?.role as string) !== "admin") throw new Error("Sin permisos de administración.");
 
   const label = (formData.get("label") as string)?.trim();
@@ -40,13 +39,13 @@ export async function createRoleAction(formData: FormData) {
     metadata: { name, label, color },
   });
 
+  invalidateAuthCaches({ role: name });
   revalidatePath("/erp/roles");
   return { success: true };
 }
 
 export async function updateRoleInfoAction(formData: FormData) {
-  const sessionSupabase = createClient();
-  const { data: { user } } = await sessionSupabase.auth.getUser();
+  const user = await getVerifiedUser();
   if ((user?.app_metadata?.role as string) !== "admin") throw new Error("Sin permisos de administración.");
 
   const roleName = formData.get("roleName") as string;
@@ -76,13 +75,13 @@ export async function updateRoleInfoAction(formData: FormData) {
     metadata: { label, color, description },
   });
 
+  invalidateAuthCaches({ role: roleName });
   revalidatePath("/erp/roles");
   return { success: true };
 }
 
 export async function savePermissionsAction(formData: FormData) {
-  const sessionSupabase = createClient();
-  const { data: { user } } = await sessionSupabase.auth.getUser();
+  const user = await getVerifiedUser();
   if ((user?.app_metadata?.role as string) !== "admin") throw new Error("Sin permisos de administración.");
 
   const roleName = formData.get("roleName") as string;
@@ -120,13 +119,13 @@ export async function savePermissionsAction(formData: FormData) {
     metadata: { paths },
   });
 
+  invalidateAuthCaches({ role: roleName });
   revalidatePath("/erp/roles");
   return { success: true };
 }
 
 export async function deleteRoleAction(formData: FormData) {
-  const sessionSupabase = createClient();
-  const { data: { user } } = await sessionSupabase.auth.getUser();
+  const user = await getVerifiedUser();
   if ((user?.app_metadata?.role as string) !== "admin") throw new Error("Sin permisos de administración.");
 
   const roleName = formData.get("roleName") as string;
@@ -150,6 +149,7 @@ export async function deleteRoleAction(formData: FormData) {
     description: `Rol eliminado: ${roleName}`,
   });
 
+  invalidateAuthCaches({ role: roleName });
   revalidatePath("/erp/roles");
   return { success: true };
 }

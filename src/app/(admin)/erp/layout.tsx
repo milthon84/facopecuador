@@ -1,20 +1,24 @@
 import Link from "next/link";
 import {
   CalendarDays, LayoutDashboard, Users, Clock, Ban,
-  Package, FileText, UserCog, ShieldCheck, ChevronRight,
+  Package, FileText, UserCog, ShieldCheck,
   Settings, ShoppingCart, FileBarChart2, Shield, Tag, Ruler, Stethoscope,
   Building2, Landmark, Wallet, CircleDollarSign, CreditCard, Banknote, FileKey,
   Layers, GraduationCap, Award, Presentation, Megaphone, Globe, Newspaper,
   TrendingUp, BarChart3, Bot, UserCheck
 } from "lucide-react";
 import { getCachedUserAndPermissions } from "@/lib/auth-cache";
+import { getCachedDoorSettings } from "@/lib/catalog-cache";
 import SignOutButton from "@/components/SignOutButton";
 import AdminMobileNav from "@/components/AdminMobileNav";
 import GlobalLoadingOverlay from "@/components/GlobalLoadingOverlay";
+import ErpNavigationProgress from "@/components/ErpNavigationProgress";
+import { ErpHeaderStateProvider } from "@/components/ErpHeaderStateProvider";
+import ErpSidebarLink from "@/components/ErpSidebarLink";
 import AttendancePunchHeaderButton from "@/components/AttendancePunchHeaderButton";
 import DoorOpenHeaderButton from "@/components/DoorOpenHeaderButton";
 import type { UserRole } from "@/lib/roles";
-import { ROLE_LABELS, ROLE_COLORS, NAV_ITEMS, NAV_SECTIONS } from "@/lib/roles";
+import { NAV_ITEMS, NAV_SECTIONS } from "@/lib/roles";
 
 export const dynamic = "force-dynamic";
 
@@ -56,7 +60,12 @@ const ICONS: Record<string, React.ReactNode> = {
 };
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
-  const { user, role, allowedPaths, profileName, roleLabel, roleColor } = await getCachedUserAndPermissions();
+  const [authData, cachedDoorSettings] = await Promise.all([
+    getCachedUserAndPermissions(),
+    getCachedDoorSettings().catch(() => null),
+  ]);
+
+  const { user, role, allowedPaths, profileName, roleLabel, roleColor } = authData;
 
   const requireChange = user?.user_metadata?.require_password_change === true;
   if (!user || requireChange) return <>{children}</>;
@@ -92,94 +101,102 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   });
 
   return (
-    <div className="min-h-screen bg-lilac-50/30 text-ink-900 print:bg-white print:min-h-0">
-      {/* Header móvil */}
-      <header className="sticky top-0 z-40 shadow-sm print:hidden">
-        <div className="md:hidden bg-white border-b border-gray-100">
-          <div className="px-4 py-2.5 flex items-center gap-2">
-            <Link href="/erp" className="flex-1">
-              <img src="/logo.png" alt="Logo" className="h-8 w-auto object-contain" />
-            </Link>
-            {canOpenDoor && <DoorOpenHeaderButton canEdit={canEditDoor} variant="light" />}
-            <div className="w-8 h-8 rounded-full bg-lilac-100 border border-lilac-200 flex items-center justify-center text-xs font-bold text-lilac-700 shrink-0">
-              {displayName.charAt(0).toUpperCase()}
+    <ErpHeaderStateProvider
+      initialDoorSettings={canOpenDoor ? cachedDoorSettings : null}
+      canEditDoor={canEditDoor}
+      canPunchAttendance={canPunchAttendance}
+    >
+      <div className="min-h-screen bg-lilac-50/30 text-ink-900 print:bg-white print:min-h-0">
+        <ErpNavigationProgress />
+
+        {/* Header móvil */}
+        <header className="sticky top-0 z-40 shadow-sm print:hidden">
+          <div className="md:hidden bg-white border-b border-gray-100">
+            <div className="px-4 py-2.5 flex items-center gap-2">
+              <Link href="/erp" className="flex-1">
+                <img src="/logo.png" alt="Logo" className="h-8 w-auto object-contain" />
+              </Link>
+              {canOpenDoor && <DoorOpenHeaderButton canEdit={canEditDoor} variant="light" />}
+              <div className="w-8 h-8 rounded-full bg-lilac-100 border border-lilac-200 flex items-center justify-center text-xs font-bold text-lilac-700 shrink-0">
+                {displayName.charAt(0).toUpperCase()}
+              </div>
             </div>
           </div>
-        </div>
 
-        {/* Header desktop */}
-        <div className="hidden md:block bg-ink-900 text-white">
-          <div className="max-w-7xl mx-auto px-4 py-2.5 flex items-center justify-between">
-            <Link href="/erp" className="flex items-center gap-3">
-              <div className="bg-white px-2 py-0.5 rounded flex items-center justify-center h-8">
-                <img src="/logo.png" alt="Logo" className="h-6 w-auto object-contain" />
+          {/* Header desktop */}
+          <div className="hidden md:block bg-ink-900 text-white">
+            <div className="max-w-7xl mx-auto px-4 py-2.5 flex items-center justify-between">
+              <Link href="/erp" className="flex items-center gap-3">
+                <div className="bg-white px-2 py-0.5 rounded flex items-center justify-center h-8">
+                  <img src="/logo.png" alt="Logo" className="h-6 w-auto object-contain" />
+                </div>
+                <div className="flex flex-col leading-tight">
+                  <span className="font-bold text-gold-500 text-sm">Gestión Clínica</span>
+                  <span className="text-white/40 text-[10px] font-medium uppercase tracking-wide">
+                    Sistema de administración
+                  </span>
+                </div>
+              </Link>
+              <div className="flex items-center gap-3">
+                {canOpenDoor && <DoorOpenHeaderButton canEdit={canEditDoor} variant="dark" />}
+                <div className="flex flex-col items-end">
+                  <span className="text-sm font-medium text-white/90">{displayName}</span>
+                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${roleColor}`}>
+                    {roleLabel}
+                  </span>
+                </div>
+                <SignOutButton />
               </div>
-              <div className="flex flex-col leading-tight">
-                <span className="font-bold text-gold-500 text-sm">Gestión Clínica</span>
-                <span className="text-white/40 text-[10px] font-medium uppercase tracking-wide">
-                  Sistema de administración
-                </span>
-              </div>
-            </Link>
-            <div className="flex items-center gap-3">
-              {canOpenDoor && <DoorOpenHeaderButton canEdit={canEditDoor} variant="dark" />}
-              <div className="flex flex-col items-end">
-                <span className="text-sm font-medium text-white/90">{displayName}</span>
-                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${roleColor}`}>
-                  {roleLabel}
-                </span>
-              </div>
-              <SignOutButton />
             </div>
           </div>
+        </header>
+
+        <div className="max-w-7xl mx-auto flex flex-col md:flex-row print:max-w-full print:block">
+          {/* Sidebar — solo desktop */}
+          <nav className="hidden md:block md:w-60 md:min-h-[calc(100vh-52px)] border-r border-lilac-100 bg-white shadow-sm print:hidden">
+            <div className="p-3 flex flex-col gap-1">
+              {/* Botón de marcación en el menú habilitado según permisos de rol */}
+              {canPunchAttendance && (
+                <div className="mb-2 pb-3 border-b border-lilac-100">
+                  <p className="text-[10px] font-bold text-ink-400 uppercase tracking-wider px-1 mb-1.5">
+                    Mi Asistencia
+                  </p>
+                  <AttendancePunchHeaderButton variant="sidebar" />
+                </div>
+              )}
+
+              {NAV_SECTIONS.map(section => {
+                const items = visibleNav.filter(i => i.section === section);
+                if (!items.length) return null;
+                return (
+                  <NavGroup key={section} label={section}>
+                    {items.map(item => (
+                      <ErpSidebarLink key={item.href} href={item.href} icon={ICONS[item.icon]}>
+                        {item.label}
+                      </ErpSidebarLink>
+                    ))}
+                  </NavGroup>
+                );
+              })}
+            </div>
+          </nav>
+
+          <main className="flex-1 p-4 sm:p-6 min-w-0 pb-24 md:pb-6 print:p-0 print:m-0 print:w-full">{children}</main>
         </div>
-      </header>
 
-      <div className="max-w-7xl mx-auto flex flex-col md:flex-row print:max-w-full print:block">
-        {/* Sidebar — solo desktop */}
-        <nav className="hidden md:block md:w-60 md:min-h-[calc(100vh-52px)] border-r border-lilac-100 bg-white shadow-sm print:hidden">
-          <div className="p-3 flex flex-col gap-1">
-            {/* Botón de marcación en el menú habilitado según permisos de rol */}
-            {canPunchAttendance && (
-              <div className="mb-2 pb-3 border-b border-lilac-100">
-                <p className="text-[10px] font-bold text-ink-400 uppercase tracking-wider px-1 mb-1.5">
-                  Mi Asistencia
-                </p>
-                <AttendancePunchHeaderButton variant="sidebar" />
-              </div>
-            )}
-
-            {NAV_SECTIONS.map(section => {
-              const items = visibleNav.filter(i => i.section === section);
-              if (!items.length) return null;
-              return (
-                <NavGroup key={section} label={section}>
-                  {items.map(item => (
-                    <NavItem key={item.href} href={item.href} icon={ICONS[item.icon]}>
-                      {item.label}
-                    </NavItem>
-                  ))}
-                </NavGroup>
-              );
-            })}
-          </div>
-        </nav>
-
-        <main className="flex-1 p-4 sm:p-6 min-w-0 pb-24 md:pb-6 print:p-0 print:m-0 print:w-full">{children}</main>
+        {/* Navegación inferior — solo móvil */}
+        <div className="print:hidden">
+          <AdminMobileNav
+            role={role}
+            roleLabel={roleLabel}
+            roleColor={roleColor}
+            displayName={displayName}
+            allowedPaths={allowedPaths}
+          />
+          <GlobalLoadingOverlay />
+        </div>
       </div>
-
-      {/* Navegación inferior — solo móvil */}
-      <div className="print:hidden">
-        <AdminMobileNav
-          role={role}
-          roleLabel={roleLabel}
-          roleColor={roleColor}
-          displayName={displayName}
-          allowedPaths={allowedPaths}
-        />
-        <GlobalLoadingOverlay />
-      </div>
-    </div>
+    </ErpHeaderStateProvider>
   );
 }
 
@@ -191,19 +208,5 @@ function NavGroup({ label, children }: { label: string; children: React.ReactNod
       </p>
       {children}
     </div>
-  );
-}
-
-function NavItem({ href, icon, children }: { href: string; icon: React.ReactNode; children: React.ReactNode }) {
-  return (
-    <Link
-      href={href}
-      prefetch={false}
-      className="flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm text-ink-800 hover:bg-lilac-50 hover:text-lilac-700 whitespace-nowrap transition-colors group"
-    >
-      <span className="text-ink-400 group-hover:text-lilac-600 transition-colors">{icon}</span>
-      <span className="flex-1">{children}</span>
-      <ChevronRight size={12} className="opacity-0 group-hover:opacity-40 transition-opacity" />
-    </Link>
   );
 }

@@ -15,6 +15,7 @@ import {
 import { getDoorSettingsAction, openDoorAction } from "@/app/(admin)/erp/asistencia/door-actions";
 import DoorSettingsModal from "./DoorSettingsModal";
 import type { DoorSettingsDef } from "@/lib/ewelink";
+import { useErpHeaderState } from "./ErpHeaderStateProvider";
 
 const DEFAULT_DOOR_SETTINGS: DoorSettingsDef = {
   id: "default",
@@ -40,11 +41,14 @@ export default function DoorOpenHeaderButton({
   canEdit: canEditProp,
   variant = "dark",
 }: Props = {}) {
-  const [loading, setLoading] = useState(true);
+  const shared = useErpHeaderState();
+  const hasSharedDoor = Boolean(shared?.doorSettings);
+
+  const [loading, setLoading] = useState(!hasSharedDoor);
   const [opening, setOpening] = useState(false);
   const [openedSuccess, setOpenedSuccess] = useState(false);
-  const [settings, setSettings] = useState<DoorSettingsDef>(DEFAULT_DOOR_SETTINGS);
-  const [canEdit, setCanEdit] = useState(canEditProp ?? false);
+  const [localSettings, setLocalSettings] = useState<DoorSettingsDef>(DEFAULT_DOOR_SETTINGS);
+  const [canEdit, setCanEdit] = useState(canEditProp ?? shared?.canEditDoor ?? false);
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
   const [feedback, setFeedback] = useState<{
     isOpen: boolean;
@@ -54,14 +58,22 @@ export default function DoorOpenHeaderButton({
     needConfig?: boolean;
   } | null>(null);
 
+  const settings = shared?.doorSettings ?? localSettings;
+
   useEffect(() => {
     if (canEditProp !== undefined) {
       setCanEdit(canEditProp);
+    } else if (shared) {
+      setCanEdit(shared.canEditDoor);
     }
-  }, [canEditProp]);
+  }, [canEditProp, shared]);
 
   useEffect(() => {
-    loadSettings();
+    if (!hasSharedDoor) {
+      loadSettings();
+    } else {
+      setLoading(false);
+    }
     if (typeof window !== "undefined") {
       const sp = new URLSearchParams(window.location.search);
       if (sp.has("ewelink_success") || sp.has("ewelink_error")) {
@@ -69,13 +81,17 @@ export default function DoorOpenHeaderButton({
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [hasSharedDoor]);
 
   async function loadSettings() {
     try {
       const res = await getDoorSettingsAction();
       if (res.success && res.settings) {
-        setSettings(res.settings);
+        if (shared) {
+          shared.setDoorSettings(res.settings);
+        } else {
+          setLocalSettings(res.settings);
+        }
         if (canEditProp === undefined && res.canEdit !== undefined) {
           setCanEdit(!!res.canEdit);
         }
@@ -284,7 +300,11 @@ export default function DoorOpenHeaderButton({
           onClose={() => setSettingsModalOpen(false)}
           initialSettings={settings}
           onSaved={(newSettings) => {
-            setSettings(newSettings);
+            if (shared) {
+              shared.setDoorSettings(newSettings);
+            } else {
+              setLocalSettings(newSettings);
+            }
           }}
         />
       )}

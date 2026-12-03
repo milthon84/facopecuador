@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import Link from "next/link";
 import { CreditCard, CheckCircle2, AlertCircle, Clock } from "lucide-react";
 import { assertPermission, assertWritePermission, hasWritePermission, getUserRole } from "@/lib/auth-action";
+import { getCachedActiveBankAccounts } from "@/lib/catalog-cache";
 
 export const dynamic = "force-dynamic";
 
@@ -79,23 +80,29 @@ async function recordExpensePayment(formData: FormData) {
 export default async function CuentasPorPagarPage({
   searchParams: searchParamsPromise,
 }: { searchParams: Promise<{ pay?: string }> }) {
-  await assertPermission("/erp/cuentas-por-pagar");
-  const canEdit = await hasWritePermission("/erp/cuentas-por-pagar");
-  const userRole = await getUserRole();
-  const isAdmin  = userRole === "admin";
-
-  const searchParams = await searchParamsPromise;
   const supabase = createAdminClient();
-
-  const [{ data: expenses }, { data: allPayments }, { data: bankAccounts }] = await Promise.all([
-    supabase.from("expenses")
+  const [, canEdit, userRole, searchParams, { data: expenses }, bankAccounts] = await Promise.all([
+    assertPermission("/erp/cuentas-por-pagar"),
+    hasWritePermission("/erp/cuentas-por-pagar"),
+    getUserRole(),
+    searchParamsPromise,
+    supabase
+      .from("expenses")
       .select("id, supplier_name, supplier_ruc, document_number, expense_date, category, total, payment_method, status")
       .eq("payment_method", "credito")
       .eq("status", "registered")
       .order("expense_date", { ascending: true }),
-    supabase.from("expense_payments").select("expense_id, amount"),
-    supabase.from("bank_accounts").select("id, bank_name, account_number, account_type").eq("is_active", true).order("bank_name"),
+    getCachedActiveBankAccounts(),
   ]);
+
+  const isAdmin = userRole === "admin";
+  const creditExpenseIds = (expenses || []).map((e) => e.id);
+  const { data: allPayments } = creditExpenseIds.length > 0
+    ? await supabase
+        .from("expense_payments")
+        .select("expense_id, amount")
+        .in("expense_id", creditExpenseIds)
+    : { data: [] };
 
   // Suma de pagos por gasto
   const paidMap = new Map<string, number>();

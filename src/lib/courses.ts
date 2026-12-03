@@ -11,12 +11,22 @@ export function getEcuadorDateString(offsetDays: number = 0): string {
   return d.toLocaleDateString("en-CA", { timeZone: "America/Guayaquil" });
 }
 
+let lastExpiredCoursesSyncAt = 0;
+const EXPIRED_COURSES_THROTTLE_MS = 15 * 60 * 1000; // 15 minutos
+
 /**
  * Automáticamente actualiza los estados de los cursos según sus fechas:
  * - 'active' (Abierto) -> 'in_progress' (En Ejecución) cuando start_date <= hoy y end_date >= hoy.
  * - 'active' o 'in_progress' -> 'completed' (Finalizado) cuando end_date < hoy.
+ * Con throttle de 15 minutos para no disparar UPDATEs en cada navegación.
  */
-export async function updateExpiredCourses(supabase: SupabaseClient): Promise<void> {
+export async function updateExpiredCourses(supabase: SupabaseClient, force = false): Promise<void> {
+  const now = Date.now();
+  if (!force && now - lastExpiredCoursesSyncAt < EXPIRED_COURSES_THROTTLE_MS) {
+    return;
+  }
+  lastExpiredCoursesSyncAt = now;
+
   try {
     const todayStr = getEcuadorDateString();
 

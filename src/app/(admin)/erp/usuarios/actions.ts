@@ -4,14 +4,14 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
+import { getVerifiedUser, invalidateAuthCaches } from "@/lib/auth-cache";
 import { logAudit } from "@/lib/audit";
 import type { UserRole } from "@/lib/roles";
 import { translateAuthError } from "@/lib/error-translations";
 
 export async function createUserAction(formData: FormData) {
   const supabase = createAdminClient();
-  const sessionSupabase = createClient();
-  const { data: { user: sessionUser } } = await sessionSupabase.auth.getUser();
+  const sessionUser = await getVerifiedUser();
   const sessionRole = (sessionUser?.app_metadata?.role as UserRole) ?? "admin";
   if (sessionRole !== "admin") throw new Error("Sin permisos");
 
@@ -65,8 +65,7 @@ export async function createUserAction(formData: FormData) {
 
 export async function toggleUserStatusAction(formData: FormData) {
   const supabase = createAdminClient();
-  const sessionSupabase = createClient();
-  const { data: { user: sessionUser } } = await sessionSupabase.auth.getUser();
+  const sessionUser = await getVerifiedUser();
   const sessionRole = (sessionUser?.app_metadata?.role as UserRole) ?? "admin";
   if (sessionRole !== "admin") throw new Error("Sin permisos");
 
@@ -88,6 +87,7 @@ export async function toggleUserStatusAction(formData: FormData) {
     description: `Usuario ${newStatus ? "activado" : "desactivado"}`,
   });
 
+  invalidateAuthCaches({ userId });
   revalidatePath("/erp/usuarios");
   redirect("/erp/usuarios");
 }
@@ -99,8 +99,7 @@ export async function updateUserAction(data: {
   is_active: boolean;
 }) {
   const supabase = createAdminClient();
-  const sessionSupabase = createClient();
-  const { data: { user: sessionUser } } = await sessionSupabase.auth.getUser();
+  const sessionUser = await getVerifiedUser();
   const sessionRole = (sessionUser?.app_metadata?.role as string) ?? "admin";
   if (sessionRole !== "admin") throw new Error("Sin permisos");
 
@@ -147,13 +146,13 @@ export async function updateUserAction(data: {
     metadata: { ...data, is_current_user: isCurrentUser },
   });
 
+  invalidateAuthCaches({ userId: data.id, role: targetRole });
   revalidatePath("/erp/usuarios");
 }
 
 export async function resetUserPasswordAction(userId: string, newPassword: string) {
   const supabase = createAdminClient();
-  const sessionSupabase = createClient();
-  const { data: { user: sessionUser } } = await sessionSupabase.auth.getUser();
+  const sessionUser = await getVerifiedUser();
   const sessionRole = (sessionUser?.app_metadata?.role as string) ?? "admin";
   if (sessionRole !== "admin") throw new Error("Sin permisos");
 
@@ -188,6 +187,7 @@ export async function resetUserPasswordAction(userId: string, newPassword: strin
     description: `Contraseña restablecida para el usuario: ${userProfile?.full_name || userId}. Se forzará cambio en el próximo inicio de sesión.`,
   });
 
+  invalidateAuthCaches({ userId });
   revalidatePath("/erp/usuarios");
 }
 
@@ -222,5 +222,6 @@ export async function changeOwnPasswordAction(password: string) {
     description: `El usuario cambió su propia contraseña obligatoria con éxito.`,
   });
 
+  invalidateAuthCaches({ userId: sessionUser.id });
   revalidatePath("/erp");
 }

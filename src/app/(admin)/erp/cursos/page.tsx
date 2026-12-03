@@ -24,39 +24,44 @@ export default async function CursosPage({
 }: {
   searchParams: Promise<{ tab?: string }>;
 }) {
-  const searchParams = await searchParamsPromise;
+  const [searchParams, , canEdit] = await Promise.all([
+    searchParamsPromise,
+    assertPermission("/erp/cursos"),
+    hasWritePermission("/erp/cursos"),
+  ]);
   const activeTab = searchParams.tab === "agenda" ? "agenda" : "catalogo";
-
-  await assertPermission("/erp/cursos");
-  const canEdit = await hasWritePermission("/erp/cursos");
 
   const supabase = createAdminClient();
 
-  // 1. Auto-completar cursos expirados en segundo plano
+  // 1. Auto-completar cursos expirados en segundo plano (con throttle de 15 min)
   updateExpiredCourses(supabase).catch(() => {});
 
-  // 2. Cargar cursos, alumnos matriculados por curso, clases y módulos en paralelo
+  // 2. Cargar únicamente los datos necesarios para la pestaña activa
   const [cursosRes, enrolRes, classesRes, modulesRes] = await Promise.all([
     supabase
       .from("cursos")
       .select("id, name, description, status, start_date, end_date, image_url, max_students, total_cost, curso_modulos(id, cost)")
       .order("start_date", { ascending: false }),
-    supabase
-      .from("curso_inscripciones")
-      .select("id, course_id, status"),
-    supabase
-      .from("curso_clases")
-      .select(`
-        id, module_id, title, description, date, start_time, end_time, teacher_id, classroom,
-        profesores (id, full_name, specialty),
-        curso_modulos (id, number, name, course_id, cursos (id, name, status))
-      `)
-      .order("date")
-      .order("start_time"),
-    supabase
-      .from("curso_modulos")
-      .select("id, course_id, number, name, start_date, end_date, cursos (id, name, status)")
-      .order("number"),
+    activeTab === "catalogo"
+      ? supabase.from("curso_inscripciones").select("id, course_id, status")
+      : Promise.resolve({ data: [] as any[] }),
+    activeTab === "agenda"
+      ? supabase
+          .from("curso_clases")
+          .select(`
+            id, module_id, title, description, date, start_time, end_time, teacher_id, classroom,
+            profesores (id, full_name, specialty),
+            curso_modulos (id, number, name, course_id, cursos (id, name, status))
+          `)
+          .order("date")
+          .order("start_time")
+      : Promise.resolve({ data: [] as any[] }),
+    activeTab === "agenda"
+      ? supabase
+          .from("curso_modulos")
+          .select("id, course_id, number, name, start_date, end_date, cursos (id, name, status)")
+          .order("number")
+      : Promise.resolve({ data: [] as any[] }),
   ]);
 
   const cursos = cursosRes.data || [];

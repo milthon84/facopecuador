@@ -13,12 +13,21 @@ import type {
 } from "./DashboardClient";
 import { ShieldAlert } from "lucide-react";
 
+import { resolveExpenseArea } from "@/lib/expense-areas";
+
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
-export default async function DashboardPage() {
-  // 1. Verificar autenticación y permisos de acceso al dashboard
-  const authData = await getCachedUserAndPermissions();
+export default async function DashboardPage({
+  searchParams: searchParamsPromise,
+}: {
+  searchParams?: Promise<{ year?: string; period?: string; day?: string; month?: string }>;
+}) {
+  // 1. Verificar autenticación, permisos y parámetros en paralelo
+  const [authData, searchParams] = await Promise.all([
+    getCachedUserAndPermissions(),
+    searchParamsPromise ? searchParamsPromise : Promise.resolve({} as { year?: string; period?: string; day?: string; month?: string }),
+  ]);
   const { role, allowedPaths } = authData;
 
   const hasAccess =
@@ -46,23 +55,57 @@ export default async function DashboardPage() {
 
   const supabase = createAdminClient();
 
-  // 2. Cargar doctores, citas históricas, facturas emitidas, cursos, inscripciones, módulos, gastos y coworking
+  // Ventana de fechas centrada en el año solicitado (default: año actual en Ecuador ± 1 mes de margen)
+  const ecToday = new Date().toLocaleDateString("en-CA", { timeZone: "America/Guayaquil" });
+  const currentYear = Number(ecToday.slice(0, 4));
+  const isAllYears = searchParams?.year === "all";
+  const parsedYear = searchParams?.year ? Number(searchParams.year) : currentYear;
+  const loadedYear = !isAllYears && parsedYear >= 2020 && parsedYear <= 2100 ? parsedYear : currentYear;
+
+  // Rango con 1 mes de margen antes/después para navegar entre diciembre y enero sin recargar
+  const startDate = `${loadedYear - 1}-12-01`;
+  const endDate = `${loadedYear + 1}-01-31`;
+  const startIso = `${startDate}T00:00:00-05:00`;
+  const endIso = `${endDate}T23:59:59-05:00`;
+
+  let apptsQuery = supabase
+    .from("appointments")
+    .select(
+      "id, starts_at, ends_at, status, reason, patient_id, doctor_id, patient:patients(id, full_name, document_number, phone, email), doctor:profesores(id, full_name, specialty, photo_url), dental_consultation:dental_consultations(id)"
+    )
+    .order("starts_at", { ascending: false });
+
+  let invoicesQuery = supabase
+    .from("invoices")
+    .select("id, xml_url, invoice_number, total, sri_status, created_at, invoice_items(description, total)")
+    .neq("sri_status", "cancelled")
+    .neq("sri_status", "rejected");
+
+  let expensesQuery = supabase
+    .from("expenses")
+    .select("id, expense_date, total, supplier_name, supplier_ruc, description, category, status, notes")
+    .eq("status", "registered");
+
+  let coworkingQuery = supabase
+    .from("coworking_rentals")
+    .select("id, rental_date, start_time, end_time, hours, status, resource_type, resource_identifier, doctor_name, doctor_document, doctor_phone, doctor_email, total_price, invoice_id, invoice_number, created_at")
+    .order("rental_date", { ascending: false });
+
+  if (!isAllYears) {
+    apptsQuery = apptsQuery.gte("starts_at", startIso).lte("starts_at", endIso);
+    invoicesQuery = invoicesQuery.gte("created_at", startIso).lte("created_at", endIso);
+    expensesQuery = expensesQuery.gte("expense_date", startDate).lte("expense_date", endDate);
+    coworkingQuery = coworkingQuery.gte("rental_date", startDate).lte("rental_date", endDate);
+  }
+
+  // 2. Cargar doctores, citas, facturas, cursos, inscripciones, módulos, gastos y coworking en paralelo
   const [apptsRes, doctorsRes, invoicesRes, cursosRes, enrolRes, moduloInscripcionesRes, expensesRes, coworkingRes] = await Promise.all([
-    supabase
-      .from("appointments")
-      .select(
-        "id, starts_at, ends_at, status, reason, patient_id, doctor_id, patient:patients(id, full_name, document_number, phone, email), doctor:profesores(id, full_name, specialty, photo_url), dental_consultation:dental_consultations(id, treatment_notes, created_at)"
-      )
-      .order("starts_at", { ascending: false }),
+    apptsQuery,
     supabase
       .from("profesores")
       .select("id, full_name, specialty, photo_url")
       .order("full_name"),
-    supabase
-      .from("invoices")
-      .select("id, xml_url, invoice_number, total, sri_status, created_at, invoice_items(description, total)")
-      .neq("sri_status", "cancelled")
-      .neq("sri_status", "rejected"),
+    invoicesQuery,
     supabase
       .from("cursos")
       .select("id, name, status, start_date, end_date, max_students, total_cost, curso_modulos(id, cost)")
@@ -73,14 +116,8 @@ export default async function DashboardPage() {
     supabase
       .from("curso_modulo_inscripciones")
       .select("id, enrollment_id, module_id, invoice_id, billing_status, invoices:invoices(id, total, sri_status), curso_modulos:curso_modulos(course_id, cost)"),
-    supabase
-      .from("expenses")
-      .select("id, expense_date, total, supplier_name, supplier_ruc, description, category, status, notes")
-      .eq("status", "registered"),
-    supabase
-      .from("coworking_rentals")
-      .select("id, rental_date, start_time, end_time, hours, status, resource_type, resource_identifier, doctor_name, doctor_document, doctor_phone, doctor_email, total_price, invoice_id, invoice_number, created_at")
-      .order("rental_date", { ascending: false }),
+    expensesQuery,
+    coworkingQuery,
   ]);
 
   const rawAppointments = apptsRes.data || [];
@@ -89,7 +126,6 @@ export default async function DashboardPage() {
   const rawEnrollments = enrolRes.data || [];
   const rawModuloInscriptions = moduloInscripcionesRes.data || [];
   const rawRentals = coworkingRes.data || [];
-  const { resolveExpenseArea } = await import("@/lib/expense-areas");
   const rawExpenses = (expensesRes.data || []).map((e: any) => ({
     ...e,
     resolvedArea: resolveExpenseArea(e),
@@ -326,6 +362,11 @@ export default async function DashboardPage() {
       expenses={rawExpenses}
       otherInvoices={otherInvoices}
       coworkingRentals={coworkingRentals}
+      loadedYear={isAllYears ? "all" : loadedYear}
+      initialPeriod={(searchParams?.period as any) || "month"}
+      initialDay={searchParams?.day}
+      initialMonth={searchParams?.month}
+      initialYear={searchParams?.year && searchParams.year !== "all" ? Number(searchParams.year) : undefined}
     />
   );
 }
