@@ -1,27 +1,43 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { getCachedUserAndPermissions } from "@/lib/auth-cache";
+import { hasPermission } from "@/lib/roles";
 
 export async function GET(req: Request) {
-  const { searchParams } = new URL(req.url);
-  let targetUrl = searchParams.get("url")?.trim();
-
-  if (!targetUrl || !targetUrl.startsWith("http")) {
-    try {
-      const supabase = createAdminClient();
-      const { data } = await supabase
-        .from("web_settings")
-        .select("value")
-        .eq("key", "ads_config")
-        .maybeSingle();
-
-      if (data?.value?.url && typeof data.value.url === "string" && data.value.url.startsWith("http")) {
-        targetUrl = data.value.url.trim();
-      }
-    } catch {}
+  // Solo usuarios con acceso al módulo de Publicidad
+  const authData = await getCachedUserAndPermissions();
+  if (!authData?.user || !hasPermission(authData.role, "/erp/publicidad", authData.allowedPaths)) {
+    return NextResponse.json({ error: "No autorizado" }, { status: 403 });
   }
 
-  if (!targetUrl || !targetUrl.startsWith("http")) {
+  const { searchParams } = new URL(req.url);
+  const requestedUrl = searchParams.get("url")?.trim() || "";
+
+  // La URL a consultar sale solo de la configuración guardada (o variable de entorno).
+  // Así un usuario no puede hacer que el servidor consulte direcciones arbitrarias (SSRF).
+  let targetUrl = "";
+  try {
+    const supabase = createAdminClient();
+    const { data } = await supabase
+      .from("web_settings")
+      .select("value")
+      .eq("key", "ads_config")
+      .maybeSingle();
+
+    if (data?.value?.url && typeof data.value.url === "string" && data.value.url.startsWith("http")) {
+      targetUrl = data.value.url.trim();
+    }
+  } catch {}
+
+  if (!targetUrl) {
     targetUrl = process.env.ADS_API_URL || process.env.NEXT_PUBLIC_ADS_API_URL || "";
+  }
+
+  if (requestedUrl && requestedUrl !== targetUrl) {
+    return NextResponse.json(
+      { error: "La URL solicitada no coincide con la configurada en el sistema." },
+      { status: 400 }
+    );
   }
 
   if (!targetUrl || !targetUrl.startsWith("http")) {

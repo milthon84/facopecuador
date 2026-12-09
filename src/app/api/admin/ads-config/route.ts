@@ -1,9 +1,18 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import { getCachedUserAndPermissions } from "@/lib/auth-cache";
+import { hasPermission } from "@/lib/roles";
 
 export async function GET() {
   try {
+    // Solo usuarios con acceso al módulo de Publicidad. La clave de Claude
+    // únicamente se devuelve al administrador.
+    const authData = await getCachedUserAndPermissions();
+    if (!authData?.user || !hasPermission(authData.role, "/erp/publicidad", authData.allowedPaths)) {
+      return NextResponse.json({ success: false, error: "No autorizado" }, { status: 403 });
+    }
+
     const supabase = createAdminClient();
     const { data } = await supabase
       .from("web_settings")
@@ -12,9 +21,10 @@ export async function GET() {
       .maybeSingle();
 
     const url = data?.value?.url || process.env.ADS_API_URL || process.env.NEXT_PUBLIC_ADS_API_URL || "";
-    const claudeKey = data?.value?.claudeKey || process.env.ANTHROPIC_API_KEY || "";
+    const isAdmin = authData.role === "admin";
+    const claudeKey = isAdmin ? (data?.value?.claudeKey || process.env.ANTHROPIC_API_KEY || "") : "";
 
-    return NextResponse.json({ success: true, url, claudeKey });
+    return NextResponse.json({ success: true, url, claudeKey, hasClaudeKey: !!(data?.value?.claudeKey || process.env.ANTHROPIC_API_KEY) });
   } catch (err: any) {
     return NextResponse.json(
       { success: false, error: err.message, url: "", claudeKey: "" },

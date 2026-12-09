@@ -1,8 +1,16 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { getCachedUserAndPermissions } from "@/lib/auth-cache";
+import { hasPermission } from "@/lib/roles";
 
 export async function POST(req: Request) {
   try {
+    // Solo usuarios con acceso al módulo de Publicidad pueden usar la clave de Claude guardada
+    const authData = await getCachedUserAndPermissions();
+    if (!authData?.user || !hasPermission(authData.role, "/erp/publicidad", authData.allowedPaths)) {
+      return NextResponse.json({ error: "No autorizado" }, { status: 403 });
+    }
+
     const body = await req.json();
     const { payload, period, apiKey } = body;
 
