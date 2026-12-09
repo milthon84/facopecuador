@@ -100,6 +100,10 @@ export const ALL_RESOURCES: readonly ResourceDef[] = [
   { section: "General",       path: "/erp/activos",             label: "Activos Fijos", hasEdit: true },
   { section: "General",       path: "/erp/contabilidad",        label: "Contabilidad", hasEdit: true },
 
+  // Publicidad
+  { section: "Publicidad",    path: "/erp/publicidad",           label: "Publicidad / Anuncios", hasEdit: true },
+  { section: "Publicidad",    path: "/erp/sitio-web",            label: "Página Web / CMS", hasEdit: true },
+
   // Sistema
   { section: "Sistema",       path: "/erp/configuracion-sistema", label: "Configuración del Sistema", hasEdit: true },
   { section: "Sistema",       path: "/erp/usuarios",            label: "Usuarios", hasEdit: true },
