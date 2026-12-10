@@ -10,6 +10,7 @@ import { saveSupplierAccountMemory } from "@/lib/expense-accounts-server";
 import { fetchDistinctExpenseSuppliers } from "@/lib/performance-queries";
 import { insertExpenseItemsSafe } from "@/lib/expense-items-server";
 import NuevaCompraForm from "../../nuevo/NuevaCompraForm";
+import { mensajeErrorSubida, validarTamanoArchivo } from "@/lib/archivos";
 import { ExpenseItemRow, FacturaRecibida, parseItemCategoryAndDesc, resolveExpenseItemCategoryDetail } from "@/lib/expense-types";
 import {
   cleanDocNumberOnly,
@@ -142,9 +143,12 @@ async function updateExpense(formData: FormData) {
         receiptUrl = urlData?.publicUrl || null;
       } else {
         console.error("Error al subir archivo de respaldo:", uploadError);
+        // Abortamos antes de guardar: no registramos el gasto sin el respaldo.
+        return { success: false, error: mensajeErrorSubida(uploadError.message, "el comprobante adjunto") };
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error("Error procesando comprobante adjunto:", err);
+      return { success: false, error: validarTamanoArchivo(receiptFile, 50, "El comprobante") || "No se pudo procesar el comprobante adjunto. Inténtalo de nuevo." };
     }
   }
 

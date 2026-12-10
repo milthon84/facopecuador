@@ -13,6 +13,7 @@ import NuevaCompraForm from "./NuevaCompraForm";
 import { assertWritePermission, getUserRole } from "@/lib/auth-action";
 import { FacturaRecibida } from "@/lib/expense-types";
 import { cleanDocNumberOnly, cleanExpenseDescription } from "@/lib/expense-areas";
+import { mensajeErrorSubida, validarTamanoArchivo } from "@/lib/archivos";
 
 export const dynamic = "force-dynamic";
 
@@ -140,9 +141,12 @@ async function saveExpense(formData: FormData) {
         receiptUrl = urlData?.publicUrl || null;
       } else {
         console.error("Error al subir archivo de respaldo:", uploadError);
+        // Abortamos antes de guardar: no registramos el gasto sin el respaldo.
+        return { success: false, error: mensajeErrorSubida(uploadError.message, "el comprobante adjunto") };
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error("Error procesando comprobante adjunto:", err);
+      return { success: false, error: validarTamanoArchivo(receiptFile, 50, "El comprobante") || "No se pudo procesar el comprobante adjunto. Inténtalo de nuevo." };
     }
   }
 
@@ -234,7 +238,7 @@ async function saveExpense(formData: FormData) {
     expenseError = retry.error;
   }
 
-  if (expenseError || !expense) throw new Error(expenseError?.message ?? "Error al guardar la compra");
+  if (expenseError || !expense) return { success: false, error: expenseError?.message ?? "Error al guardar la compra" };
 
   // Guardar detalle de ítems (expense_items)
   const itemsJson = formData.get("items_json") as string | null;

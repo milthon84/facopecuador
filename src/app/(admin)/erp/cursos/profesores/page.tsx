@@ -12,11 +12,12 @@ import { optimizeImageForWeb } from "@/lib/image-optimizer";
 import { proxyStorageUrl } from "@/lib/storage-proxy";
 import { warmLocalStorageCache } from "@/lib/storage-cache-server";
 import { cleanDocumentNumber } from "@/lib/validators";
+import { mensajeErrorSubida, avisoQuery } from "@/lib/archivos";
 
 export const dynamic = "force-dynamic";
 
-async function uploadTeacherFile(file: File, prefix: string): Promise<string | null> {
-  if (!file || file.size === 0) return null;
+async function uploadTeacherFile(file: File, prefix: string): Promise<{ url: string | null; error?: string }> {
+  if (!file || file.size === 0) return { url: null };
   try {
     const supabase = createAdminClient();
     const arrayBuffer = await file.arrayBuffer();
@@ -51,14 +52,15 @@ async function uploadTeacherFile(file: File, prefix: string): Promise<string | n
     if (!uploadError) {
       await warmLocalStorageCache("course-banners", fileName, uploadBuffer);
       const { data } = supabase.storage.from("course-banners").getPublicUrl(fileName);
-      return data.publicUrl;
+      return { url: data.publicUrl };
     } else {
       console.error("Error al subir archivo de especialista:", uploadError.message);
+      return { url: null, error: mensajeErrorSubida(uploadError.message, prefix === "teacher_cv" ? "el CV" : "la foto") };
     }
   } catch (err) {
     console.error("Excepción al subir archivo de especialista:", err);
   }
-  return null;
+  return { url: null, error: "No se pudo subir el archivo del especialista." };
 }
 
 // Server Actions
@@ -96,8 +98,11 @@ async function addTeacher(formData: FormData) {
     throw new Error("La especialidad del especialista es obligatoria.");
   }
 
-  const photoUrl = await uploadTeacherFile(photoFile, "teacher_photo");
-  const cvUrl = await uploadTeacherFile(cvFile, "teacher_cv");
+  const photoRes = await uploadTeacherFile(photoFile, "teacher_photo");
+  const cvRes = await uploadTeacherFile(cvFile, "teacher_cv");
+  const photoUrl = photoRes.url;
+  const cvUrl = cvRes.url;
+  const avisoArchivos = [photoRes.error, cvRes.error].filter(Boolean).join(" ") || null;
 
   const insertPayload: any = {
     full_name: fullName,
@@ -126,7 +131,7 @@ async function addTeacher(formData: FormData) {
 
   revalidatePath("/erp/cursos/profesores");
   if (newTeacher?.id) {
-    redirect(`/erp/cursos/profesores?id=${newTeacher.id}`);
+    redirect(`/erp/cursos/profesores?id=${newTeacher.id}${avisoQuery(avisoArchivos)}`);
   }
 }
 
@@ -168,8 +173,11 @@ async function updateTeacher(formData: FormData) {
     throw new Error("La especialidad del especialista es obligatoria.");
   }
 
-  const newPhotoUrl = await uploadTeacherFile(photoFile, "teacher_photo");
-  const newCvUrl = await uploadTeacherFile(cvFile, "teacher_cv");
+  const photoRes = await uploadTeacherFile(photoFile, "teacher_photo");
+  const cvRes = await uploadTeacherFile(cvFile, "teacher_cv");
+  const newPhotoUrl = photoRes.url;
+  const newCvUrl = cvRes.url;
+  const avisoArchivos = [photoRes.error, cvRes.error].filter(Boolean).join(" ") || null;
 
   const updatePayload: any = {
     full_name: fullName,
@@ -196,6 +204,7 @@ async function updateTeacher(formData: FormData) {
   }
 
   revalidatePath(`/erp/cursos/profesores?id=${id}`);
+  if (avisoArchivos) redirect(`/erp/cursos/profesores?id=${id}${avisoQuery(avisoArchivos)}`);
   revalidatePath("/erp/cursos/profesores");
 }
 
@@ -226,7 +235,7 @@ async function deleteTeacher(formData: FormData) {
 export default async function ProfesoresPage({
   searchParams: searchParamsPromise,
 }: {
-  searchParams: Promise<{ id?: string; q?: string; edit?: string; role?: string; error?: string }>;
+  searchParams: Promise<{ id?: string; q?: string; edit?: string; role?: string; error?: string; aviso?: string }>;
 }) {
   await assertPermission("/erp/cursos/profesores");
   const canEdit = await hasWritePermission("/erp/cursos/profesores");
@@ -445,6 +454,10 @@ export default async function ProfesoresPage({
         <div className="bg-red-50 border border-red-200 text-red-700 rounded-2xl p-4 text-sm shadow-2xs">
           <strong>No se puede eliminar el especialista:</strong> Tiene cursos asignados o clases programadas. Desasócialo antes de eliminarlo.
         </div>
+      )}
+
+      {searchParams.aviso && (
+        <div className="bg-amber-50 border border-amber-200 text-amber-800 rounded-2xl p-4 text-sm shadow-2xs">{searchParams.aviso}</div>
       )}
 
       {errorParam === "appointments" && (

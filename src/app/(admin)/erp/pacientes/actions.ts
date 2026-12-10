@@ -7,6 +7,7 @@ import { buildQuotationWhatsAppUrl } from "@/lib/whatsapp";
 import { assertWritePermission } from "@/lib/auth-action";
 import { optimizeImageForWeb } from "@/lib/image-optimizer";
 import { warmLocalStorageCache } from "@/lib/storage-cache-server";
+import { mensajeErrorSubida } from "@/lib/archivos";
 
 export async function createPatientQuotationAction(data: {
   patientId: string;
@@ -235,7 +236,7 @@ export async function uploadPatientPhotoAction(formData: FormData) {
 
     if (uploadError) {
       console.error("Error al subir foto a Supabase storage:", uploadError);
-      return { success: false, error: `Error al guardar archivo: ${uploadError.message}` };
+      return { success: false, error: mensajeErrorSubida(uploadError.message, "la foto del paciente") };
     }
 
     await warmLocalStorageCache("patient-photos", fileName, uploadBuffer);

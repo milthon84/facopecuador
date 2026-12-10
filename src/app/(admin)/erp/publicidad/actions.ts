@@ -5,6 +5,7 @@ import { assertWritePermission } from "@/lib/auth-action";
 import { revalidatePath, revalidateTag } from "next/cache";
 import { optimizeImageForWeb } from "@/lib/image-optimizer";
 import { warmLocalStorageCache } from "@/lib/storage-cache-server";
+import { mensajeErrorSubida } from "@/lib/archivos";
 
 // Helper para crear un slug amigable a partir del título
 function slugify(text: string): string {
@@ -23,6 +24,7 @@ function slugify(text: string): string {
 
 // Guardar o actualizar artículo (Post)
 export async function savePostAction(formData: FormData): Promise<{ success: boolean; error?: string; publishWarning?: string }> {
+  let metaTempError: string | null = null;
   try {
     await assertWritePermission("/erp/publicidad");
 
@@ -95,6 +97,7 @@ export async function savePostAction(formData: FormData): Promise<{ success: boo
             metaHighResImageUrl = data.publicUrl;
           } else {
             console.warn("No se pudo subir temporal de alta resolución para Meta:", tempUploadError.message);
+            metaTempError = mensajeErrorSubida(tempUploadError.message, "la imagen de alta resolución para Meta");
           }
         }
 
@@ -121,7 +124,7 @@ export async function savePostAction(formData: FormData): Promise<{ success: boo
           imageUrl = data.publicUrl;
         } else {
           console.error("Error al subir archivo de imagen optimizado:", uploadError.message);
-          return { success: false, error: `Error al subir la imagen de portada: ${uploadError.message}` };
+          return { success: false, error: mensajeErrorSubida(uploadError.message, "la imagen de portada") };
         }
       } catch (err: any) {
         console.error("Excepción al procesar imagen:", err);
@@ -157,7 +160,7 @@ export async function savePostAction(formData: FormData): Promise<{ success: boo
           console.error("Error al subir archivo de video:", uploadError.message);
           return {
             success: false,
-            error: `Error al subir el video a Supabase Storage: ${uploadError.message}. Verifica que el bucket 'web-assets' exista y esté configurado como público.`
+            error: mensajeErrorSubida(uploadError.message, "el video"),
           };
         }
       } catch (err: any) {
@@ -168,7 +171,7 @@ export async function savePostAction(formData: FormData): Promise<{ success: boo
 
     let facebookPostId: string | null = null;
     let instagramPostId: string | null = null;
-    let publishWarning: string | null = null;
+    let publishWarning: string | null = metaTempError ? `La publicación en Meta usará la imagen sin alta resolución: ${metaTempError}` : null;
 
     if (id) {
       // Obtener IDs de publicación en redes sociales ya existentes

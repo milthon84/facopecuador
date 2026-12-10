@@ -50,3 +50,9 @@ export function mensajeErrorSubida(message?: string | null, etiqueta = "el archi
   }
   return `No se pudo subir ${etiqueta}. Inténtalo de nuevo${message ? "" : ""}.`;
 }
+
+/** Parámetro de URL para avisar que el registro se guardó pero un archivo no se subió. */
+export function avisoQuery(error?: string | null): string {
+  if (!error) return "";
+  return `&aviso=${encodeURIComponent(`El registro se guardó, pero el archivo no se subió: ${error}`)}`;
+}
