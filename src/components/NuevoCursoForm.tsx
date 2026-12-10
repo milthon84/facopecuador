@@ -27,9 +27,12 @@ export default function NuevoCursoForm() {
 
     try {
       const res = await createCourseAction(formData);
-      if (res?.success && res.courseId) {
+      if (res.success) {
         router.push(`/erp/cursos/${res.courseId}`);
         router.refresh();
+      } else {
+        setErrorMsg(res.error);
+        setLoading(false);
       }
     } catch (err: any) {
       setErrorMsg(err?.message || "No se pudo crear el curso.");
