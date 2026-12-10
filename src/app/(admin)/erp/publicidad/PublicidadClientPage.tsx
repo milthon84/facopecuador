@@ -1056,6 +1056,7 @@ export default function PublicidadClientPage({
                   type="file"
                   name="videoFile"
                   accept="video/mp4,video/webm,video/quicktime"
+                  data-max-mb={100}
                   onChange={(e) => setHasVideo(!!e.target.files?.length)}
                   className="w-full text-xs text-slate-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-purple-100 file:text-purple-900 hover:file:bg-purple-200 cursor-pointer"
                 />
