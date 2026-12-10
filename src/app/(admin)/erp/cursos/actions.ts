@@ -306,12 +306,15 @@ export async function createCourseAction(formData: FormData) {
   const imageFile = formData.get("imageFile") as File;
   const brochureFile = formData.get("brochureFile") as File;
 
+  // En producción Next oculta el mensaje de los errores lanzados desde Server Actions
+  // ("An error occurred in the Server Components render"), así que devolvemos el
+  // error como resultado para que el formulario muestre un mensaje claro en español.
   if (!name || !startDate || !endDate || isNaN(totalCost)) {
-    throw new Error("Por favor completa los campos requeridos.");
+    return { success: false as const, error: "Por favor completa los campos requeridos." };
   }
 
   if (endDate < startDate) {
-    throw new Error("La fecha de finalización no puede ser anterior a la fecha de inicio.");
+    return { success: false as const, error: "La fecha de finalización no puede ser anterior a la fecha de inicio." };
   }
 
   const supabase = createAdminClient();
@@ -353,13 +356,17 @@ export async function createCourseAction(formData: FormData) {
     .single();
 
   if (error || !newCourse) {
-    throw new Error(parseDbError(error?.message) || "Error al crear el curso");
+    console.error("[createCourseAction] Error al insertar curso:", error?.message ?? "sin datos");
+    return {
+      success: false as const,
+      error: parseDbError(error?.message) || "Error al crear el curso en la base de datos.",
+    };
   }
 
   revalidatePath("/");
   revalidatePath("/cursos");
   revalidatePath("/erp/cursos");
-  return { success: true, courseId: newCourse.id };
+  return { success: true as const, courseId: newCourse.id as string };
 }
 
 export async function updateCourseMediaAction(formData: FormData) {
