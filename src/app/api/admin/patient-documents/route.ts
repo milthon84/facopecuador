@@ -3,6 +3,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
 import { warmLocalStorageCache } from "@/lib/storage-cache-server";
+import { mensajeErrorSubida } from "@/lib/archivos";
 
 export async function GET(req: Request) {
   try {
@@ -106,7 +107,7 @@ export async function POST(req: Request) {
       return NextResponse.json(
         {
           success: false,
-          error: `Error al guardar archivo en Storage: ${uploadError.message}`,
+          error: mensajeErrorSubida(uploadError.message, "el documento"),
         },
         { status: 500 }
       );

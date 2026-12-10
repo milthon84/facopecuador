@@ -6,6 +6,7 @@ import { assertMonthOpen, syncExpenseBankTransaction, syncExpenseJournalEntries 
 import { resolveFacturaSriClave, cleanDocNumberOnly, cleanExpenseDescription } from "@/lib/expense-areas";
 import { parseSriRecibidosText, ParsedSriFacturaRow } from "@/lib/sri-recibidos-parser";
 import { revalidatePath } from "next/cache";
+import { mensajeErrorSubida, validarTamanoArchivo } from "@/lib/archivos";
 
 export async function linkExpenseToFactura(expenseId: string, claveAcceso: string) {
   try {
@@ -384,9 +385,12 @@ export async function recordExpensePaymentAction(paramsOrFormData: FormData | {
           paymentReceiptUrl = urlData?.publicUrl || null;
         } else {
           console.error("Error al subir archivo de comprobante de pago:", uploadError);
+          // No registramos el pago sin el comprobante: el usuario debe reintentar.
+          return { success: false, error: mensajeErrorSubida(uploadError.message, "el comprobante de pago") };
         }
-      } catch (fileErr) {
+      } catch (fileErr: any) {
         console.error("Error procesando archivo de comprobante de pago:", fileErr);
+        return { success: false, error: validarTamanoArchivo(paymentFile, 50, "El comprobante") || "No se pudo procesar el comprobante de pago. Inténtalo de nuevo." };
       }
     }
 

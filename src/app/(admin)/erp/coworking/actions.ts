@@ -12,6 +12,7 @@ import {
 } from "@/lib/coworking-types";
 import { logAudit } from "@/lib/audit";
 import { cleanDocumentNumber } from "@/lib/validators";
+import { mensajeErrorSubida } from "@/lib/archivos";
 
 /**
  * Actualiza los datos de check-in del doctor y paciente.
@@ -179,7 +180,7 @@ export async function uploadCoworkingDocumentAction(
         });
 
       if (uploadError) {
-        return { error: `Error al subir "${file.name}": ${uploadError.message}` };
+        return { error: `${mensajeErrorSubida(uploadError.message, `"${file.name}"`)}` };
       }
 
       try {

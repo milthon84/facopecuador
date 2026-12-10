@@ -9,6 +9,7 @@ import { ecuadorDateOf, ecuadorTimeOf, ecuadorRangeToUtc } from "@/lib/ecuador-t
 import { calculateDistanceMeters, evaluatePunctuality } from "@/lib/attendance";
 import type { AttendanceOfficeSettings, AttendanceShift, AttendancePunch } from "@/lib/attendance";
 import { revalidatePath, revalidateTag } from "next/cache";
+import { mensajeErrorSubida } from "@/lib/archivos";
 
 export interface PunchActionResult {
   success: boolean;
@@ -239,7 +240,7 @@ export async function recordPunchAction(formData: FormData): Promise<PunchAction
 
       if (uploadError) {
         console.error("Error subiendo foto de asistencia:", uploadError);
-        return { success: false, error: "Error al guardar la fotografía. Por favor intenta nuevamente." };
+        return { success: false, error: mensajeErrorSubida(uploadError.message, "la fotografía de asistencia") };
       }
 
       const { data: publicUrlData } = supabase.storage

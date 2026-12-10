@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
 import { optimizeImageForWeb } from "@/lib/image-optimizer";
 import { warmLocalStorageCache } from "@/lib/storage-cache-server";
+import { mensajeErrorSubida } from "@/lib/archivos";
 
 export async function POST(req: Request) {
   try {
@@ -66,7 +67,7 @@ export async function POST(req: Request) {
       console.error("Error al subir foto a Supabase storage:", uploadError);
       return NextResponse.json({ 
         success: false, 
-        error: `Error al guardar archivo en Supabase Storage: ${uploadError.message}` 
+        error: mensajeErrorSubida(uploadError.message, "la foto") 
       }, { status: 500 });
     }
 

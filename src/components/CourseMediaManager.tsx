@@ -8,6 +8,8 @@ import {
 } from "lucide-react";
 import StandardModal from "@/components/StandardModal";
 import { updateCourseMediaAction } from "@/app/(admin)/erp/cursos/actions";
+import { MAX_PORTADA_MB, MAX_BROCHURE_MB } from "@/lib/course-file-limits";
+import { validarTamanoArchivo } from "@/lib/archivos";
 import { proxyStorageUrl } from "@/lib/storage-proxy";
 
 interface Props {
@@ -46,6 +48,14 @@ export default function CourseMediaManager({
       return;
     }
 
+    const errTamano = modalType === "image"
+      ? validarTamanoArchivo(file, MAX_PORTADA_MB, "La portada")
+      : validarTamanoArchivo(file, MAX_BROCHURE_MB, "El brochure");
+    if (errTamano) {
+      setErrorMsg(errTamano);
+      return;
+    }
+
     setLoading(true);
     setErrorMsg(null);
 
@@ -59,10 +69,14 @@ export default function CourseMediaManager({
     }
 
     try {
-      await updateCourseMediaAction(formData);
-      setOpenModal(false);
-      setFile(null);
-      router.refresh();
+      const res = await updateCourseMediaAction(formData);
+      if (res.success) {
+        setOpenModal(false);
+        setFile(null);
+        router.refresh();
+      } else {
+        setErrorMsg(res.error);
+      }
     } catch (err: any) {
       setErrorMsg(err.message || "Error al subir el archivo.");
     } finally {
@@ -87,8 +101,12 @@ export default function CourseMediaManager({
     }
 
     try {
-      await updateCourseMediaAction(formData);
-      router.refresh();
+      const res = await updateCourseMediaAction(formData);
+      if (res.success) {
+        router.refresh();
+      } else {
+        alert(res.error);
+      }
     } catch (err: any) {
       alert(err.message || "Error al eliminar el archivo.");
     } finally {
@@ -244,6 +262,7 @@ export default function CourseMediaManager({
             </label>
             <input
               type="file"
+              data-max-mb={modalType === "image" ? MAX_PORTADA_MB : MAX_BROCHURE_MB}
               required
               accept={modalType === "image" ? "image/*" : ".pdf,image/*"}
               disabled={loading}

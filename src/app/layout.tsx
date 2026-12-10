@@ -1,6 +1,7 @@
 import "./globals.css";
 import type { Metadata } from "next";
 import AuthHashRedirect from "@/components/AuthHashRedirect";
+import FileInputGuard from "@/components/FileInputGuard";
 
 export const metadata: Metadata = {
   title: "FACOP - Ecuador",
@@ -22,6 +23,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="es">
       <body className="min-h-screen bg-white text-ink-900 antialiased">
         <AuthHashRedirect />
+        <FileInputGuard />
         {children}
       </body>
     </html>

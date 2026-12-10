@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { revalidateTag } from "next/cache";
 import { CACHE_TAGS } from "@/lib/catalog-cache";
 import { parseCertInfo } from "@/lib/sri-sign";
+import { mensajeErrorSubida } from "@/lib/archivos";
 
 export const dynamic = "force-dynamic";
 
@@ -41,7 +42,7 @@ export async function POST(req: NextRequest) {
 
     if (uploadError) {
       console.error("Storage upload error:", uploadError);
-      return NextResponse.json({ error: "Error al subir el certificado al storage." }, { status: 500 });
+      return NextResponse.json({ error: mensajeErrorSubida(uploadError.message, "el certificado") }, { status: 500 });
     }
 
     // Guardar metadata en sri_configs

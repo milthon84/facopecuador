@@ -11,11 +11,12 @@ import StudentDetailClient from "./StudentDetailClient";
 import { optimizeImageForWeb } from "@/lib/image-optimizer";
 import { proxyStorageUrl } from "@/lib/storage-proxy";
 import { warmLocalStorageCache } from "@/lib/storage-cache-server";
+import { mensajeErrorSubida, avisoQuery } from "@/lib/archivos";
 
 export const dynamic = "force-dynamic";
 
-async function uploadStudentPhoto(file: File): Promise<string | null> {
-  if (!file || file.size === 0) return null;
+async function uploadStudentPhoto(file: File): Promise<{ url: string | null; error?: string }> {
+  if (!file || file.size === 0) return { url: null };
   try {
     const supabase = createAdminClient();
     const arrayBuffer = await file.arrayBuffer();
@@ -41,14 +42,15 @@ async function uploadStudentPhoto(file: File): Promise<string | null> {
     if (!uploadError) {
       await warmLocalStorageCache("course-banners", fileName, webpBuffer);
       const { data } = supabase.storage.from("course-banners").getPublicUrl(fileName);
-      return data.publicUrl;
+      return { url: data.publicUrl };
     } else {
       console.error("Error al subir foto de alumno:", uploadError.message);
+      return { url: null, error: mensajeErrorSubida(uploadError.message, "la foto del alumno") };
     }
   } catch (err) {
     console.error("Excepción al subir foto de alumno:", err);
   }
-  return null;
+  return { url: null, error: "No se pudo subir la foto del alumno." };
 }
 
 // --- Server Actions ---
@@ -68,7 +70,8 @@ async function addStudent(formData: FormData) {
 
   if (!fullName || !docNumber || !phone || !email) return;
 
-  const photoUrl = await uploadStudentPhoto(photoFile);
+  const photoRes = await uploadStudentPhoto(photoFile);
+  const photoUrl = photoRes.url;
   const supabase = createAdminClient();
 
   let studentId: string;
@@ -143,7 +146,7 @@ async function addStudent(formData: FormData) {
   }
 
   revalidatePath("/erp/cursos/alumnos");
-  redirect(`/erp/cursos/alumnos?id=${studentId}`);
+  redirect(`/erp/cursos/alumnos?id=${studentId}${avisoQuery(photoRes.error)}`);
 }
 
 async function updateStudent(formData: FormData) {
@@ -162,7 +165,8 @@ async function updateStudent(formData: FormData) {
 
   if (!id || !fullName || !docNumber || !phone || !email) return;
 
-  const newPhotoUrl = await uploadStudentPhoto(photoFile);
+  const photoRes = await uploadStudentPhoto(photoFile);
+  const newPhotoUrl = photoRes.url;
 
   const updatePayload: any = {
     full_name: fullName,
@@ -182,6 +186,7 @@ async function updateStudent(formData: FormData) {
     .eq("id", id);
 
   revalidatePath(`/erp/cursos/alumnos?id=${id}`);
+  if (photoRes.error) redirect(`/erp/cursos/alumnos?id=${id}${avisoQuery(photoRes.error)}`);
 }
 
 async function enrollStudent(formData: FormData) {
@@ -234,7 +239,7 @@ async function updateEnrollmentStatus(formData: FormData) {
 export default async function AlumnosPage({
   searchParams: searchParamsPromise,
 }: {
-  searchParams: Promise<{ id?: string; q?: string; edit?: string }>;
+  searchParams: Promise<{ id?: string; q?: string; edit?: string; aviso?: string }>;
 }) {
   await assertPermission("/erp/cursos/alumnos");
   const canEdit = await hasWritePermission("/erp/cursos/alumnos");
@@ -354,6 +359,9 @@ export default async function AlumnosPage({
 
   return (
     <div className="max-w-6xl mx-auto pb-10 space-y-6">
+      {searchParams.aviso && (
+        <div className="bg-amber-50 border border-amber-200 text-amber-800 rounded-2xl p-4 text-sm shadow-2xs">{searchParams.aviso}</div>
+      )}
       {/* Encabezado */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-2.5">

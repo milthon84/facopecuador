@@ -7,6 +7,8 @@ import { parseDbError } from "@/lib/db-error-parser";
 import { optimizeImageForWeb } from "@/lib/image-optimizer";
 import { syncMissingModuleInscriptions } from "@/lib/courses";
 import { warmLocalStorageCache } from "@/lib/storage-cache-server";
+import { MAX_PORTADA_MB, MAX_BROCHURE_MB } from "@/lib/course-file-limits";
+import { validarTamanoArchivo } from "@/lib/archivos";
 
 export async function copyCourseAction(courseId: string) {
   await assertWritePermission("/erp/cursos");
@@ -317,6 +319,11 @@ export async function createCourseAction(formData: FormData) {
     return { success: false as const, error: "La fecha de finalización no puede ser anterior a la fecha de inicio." };
   }
 
+  const errImagen = validarTamanoArchivo(imageFile, MAX_PORTADA_MB, "La portada");
+  if (errImagen) return { success: false as const, error: errImagen };
+  const errBrochure = validarTamanoArchivo(brochureFile, MAX_BROCHURE_MB, "El brochure");
+  if (errBrochure) return { success: false as const, error: errBrochure };
+
   const supabase = createAdminClient();
   let imageUrl: string | null = null;
   let brochureUrl: string | null = null;
@@ -373,28 +380,40 @@ export async function updateCourseMediaAction(formData: FormData) {
   await assertWritePermission("/erp/cursos");
 
   const courseId = formData.get("courseId") as string;
-  if (!courseId) throw new Error("ID de curso no proporcionado.");
+  if (!courseId) return { success: false as const, error: "ID de curso no proporcionado." };
 
   const imageFile = formData.get("imageFile") as File | null;
   const brochureFile = formData.get("brochureFile") as File | null;
   const removeImage = formData.get("removeImage") === "true";
   const removeBrochure = formData.get("removeBrochure") === "true";
 
+  const errImagen = validarTamanoArchivo(imageFile, MAX_PORTADA_MB, "La portada");
+  if (errImagen) return { success: false as const, error: errImagen };
+  const errBrochure = validarTamanoArchivo(brochureFile, MAX_BROCHURE_MB, "El brochure");
+  if (errBrochure) return { success: false as const, error: errBrochure };
+
   const supabase = createAdminClient();
   const updateData: Record<string, any> = {
     updated_at: new Date().toISOString(),
   };
 
-  if (removeImage) {
-    updateData.image_url = null;
-  } else if (imageFile && imageFile.size > 0) {
-    updateData.image_url = await uploadImageBannerFile(supabase, imageFile);
-  }
+  // Devolvemos el error como resultado: en producción Next oculta el mensaje de
+  // los errores lanzados desde Server Actions.
+  try {
+    if (removeImage) {
+      updateData.image_url = null;
+    } else if (imageFile && imageFile.size > 0) {
+      updateData.image_url = await uploadImageBannerFile(supabase, imageFile);
+    }
 
-  if (removeBrochure) {
-    updateData.brochure_url = null;
-  } else if (brochureFile && brochureFile.size > 0) {
-    updateData.brochure_url = await uploadBrochureFile(supabase, brochureFile);
+    if (removeBrochure) {
+      updateData.brochure_url = null;
+    } else if (brochureFile && brochureFile.size > 0) {
+      updateData.brochure_url = await uploadBrochureFile(supabase, brochureFile);
+    }
+  } catch (err: any) {
+    console.error("[updateCourseMediaAction] Error al subir archivo:", err?.message);
+    return { success: false as const, error: err?.message || "No se pudo subir el archivo." };
   }
 
   const { error } = await supabase
@@ -403,14 +422,18 @@ export async function updateCourseMediaAction(formData: FormData) {
     .eq("id", courseId);
 
   if (error) {
-    throw new Error(parseDbError(error.message) || "Error al actualizar archivos del curso.");
+    console.error("[updateCourseMediaAction] Error al actualizar curso:", error.message);
+    return {
+      success: false as const,
+      error: parseDbError(error.message) || "Error al actualizar archivos del curso.",
+    };
   }
 
   revalidatePath("/");
   revalidatePath("/cursos");
   revalidatePath(`/erp/cursos/${courseId}`);
   revalidatePath("/erp/cursos");
-  return { success: true };
+  return { success: true as const };
 }
 
 export async function updateCourseAction(payload: {
