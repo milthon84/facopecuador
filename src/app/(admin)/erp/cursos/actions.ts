@@ -7,6 +7,7 @@ import { parseDbError } from "@/lib/db-error-parser";
 import { optimizeImageForWeb } from "@/lib/image-optimizer";
 import { syncMissingModuleInscriptions } from "@/lib/courses";
 import { warmLocalStorageCache } from "@/lib/storage-cache-server";
+import { MAX_PORTADA_MB, MAX_BROCHURE_MB, validarTamanoArchivo } from "@/lib/course-file-limits";
 
 export async function copyCourseAction(courseId: string) {
   await assertWritePermission("/erp/cursos");
@@ -317,6 +318,11 @@ export async function createCourseAction(formData: FormData) {
     return { success: false as const, error: "La fecha de finalización no puede ser anterior a la fecha de inicio." };
   }
 
+  const errImagen = validarTamanoArchivo(imageFile, MAX_PORTADA_MB, "La portada");
+  if (errImagen) return { success: false as const, error: errImagen };
+  const errBrochure = validarTamanoArchivo(brochureFile, MAX_BROCHURE_MB, "El brochure");
+  if (errBrochure) return { success: false as const, error: errBrochure };
+
   const supabase = createAdminClient();
   let imageUrl: string | null = null;
   let brochureUrl: string | null = null;
@@ -379,6 +385,11 @@ export async function updateCourseMediaAction(formData: FormData) {
   const brochureFile = formData.get("brochureFile") as File | null;
   const removeImage = formData.get("removeImage") === "true";
   const removeBrochure = formData.get("removeBrochure") === "true";
+
+  const errImagen = validarTamanoArchivo(imageFile, MAX_PORTADA_MB, "La portada");
+  if (errImagen) return { success: false as const, error: errImagen };
+  const errBrochure = validarTamanoArchivo(brochureFile, MAX_BROCHURE_MB, "El brochure");
+  if (errBrochure) return { success: false as const, error: errBrochure };
 
   const supabase = createAdminClient();
   const updateData: Record<string, any> = {

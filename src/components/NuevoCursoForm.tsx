@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, AlertCircle } from "lucide-react";
 import { createCourseAction } from "@/app/(admin)/erp/cursos/actions";
+import { MAX_PORTADA_MB, MAX_BROCHURE_MB, validarTamanoArchivo } from "@/lib/course-file-limits";
 
 export default function NuevoCursoForm() {
   const router = useRouter();
@@ -18,6 +19,14 @@ export default function NuevoCursoForm() {
     const formData = new FormData(e.currentTarget);
     const startDate = formData.get("startDate") as string;
     const endDate = formData.get("endDate") as string;
+
+    const errImagen = validarTamanoArchivo(formData.get("imageFile") as File, MAX_PORTADA_MB, "La portada");
+    const errBrochure = validarTamanoArchivo(formData.get("brochureFile") as File, MAX_BROCHURE_MB, "El brochure");
+    if (errImagen || errBrochure) {
+      setErrorMsg(errImagen || errBrochure);
+      setLoading(false);
+      return;
+    }
 
     if (startDate && endDate && endDate < startDate) {
       setErrorMsg("La fecha de finalización no puede ser anterior a la fecha de inicio.");

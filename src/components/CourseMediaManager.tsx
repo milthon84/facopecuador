@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import StandardModal from "@/components/StandardModal";
 import { updateCourseMediaAction } from "@/app/(admin)/erp/cursos/actions";
+import { MAX_PORTADA_MB, MAX_BROCHURE_MB, validarTamanoArchivo } from "@/lib/course-file-limits";
 import { proxyStorageUrl } from "@/lib/storage-proxy";
 
 interface Props {
@@ -43,6 +44,14 @@ export default function CourseMediaManager({
     e.preventDefault();
     if (!file) {
       setErrorMsg("Por favor selecciona un archivo.");
+      return;
+    }
+
+    const errTamano = modalType === "image"
+      ? validarTamanoArchivo(file, MAX_PORTADA_MB, "La portada")
+      : validarTamanoArchivo(file, MAX_BROCHURE_MB, "El brochure");
+    if (errTamano) {
+      setErrorMsg(errTamano);
       return;
     }
 
