@@ -7,7 +7,8 @@ import { parseDbError } from "@/lib/db-error-parser";
 import { optimizeImageForWeb } from "@/lib/image-optimizer";
 import { syncMissingModuleInscriptions } from "@/lib/courses";
 import { warmLocalStorageCache } from "@/lib/storage-cache-server";
-import { MAX_PORTADA_MB, MAX_BROCHURE_MB, validarTamanoArchivo } from "@/lib/course-file-limits";
+import { MAX_PORTADA_MB, MAX_BROCHURE_MB } from "@/lib/course-file-limits";
+import { validarTamanoArchivo } from "@/lib/archivos";
 
 export async function copyCourseAction(courseId: string) {
   await assertWritePermission("/erp/cursos");

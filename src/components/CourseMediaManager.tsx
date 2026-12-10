@@ -8,7 +8,8 @@ import {
 } from "lucide-react";
 import StandardModal from "@/components/StandardModal";
 import { updateCourseMediaAction } from "@/app/(admin)/erp/cursos/actions";
-import { MAX_PORTADA_MB, MAX_BROCHURE_MB, validarTamanoArchivo } from "@/lib/course-file-limits";
+import { MAX_PORTADA_MB, MAX_BROCHURE_MB } from "@/lib/course-file-limits";
+import { validarTamanoArchivo } from "@/lib/archivos";
 import { proxyStorageUrl } from "@/lib/storage-proxy";
 
 interface Props {
@@ -261,6 +262,7 @@ export default function CourseMediaManager({
             </label>
             <input
               type="file"
+              data-max-mb={modalType === "image" ? MAX_PORTADA_MB : MAX_BROCHURE_MB}
               required
               accept={modalType === "image" ? "image/*" : ".pdf,image/*"}
               disabled={loading}

@@ -4,7 +4,8 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, AlertCircle } from "lucide-react";
 import { createCourseAction } from "@/app/(admin)/erp/cursos/actions";
-import { MAX_PORTADA_MB, MAX_BROCHURE_MB, validarTamanoArchivo } from "@/lib/course-file-limits";
+import { MAX_PORTADA_MB, MAX_BROCHURE_MB } from "@/lib/course-file-limits";
+import { validarTamanoArchivo } from "@/lib/archivos";
 
 export default function NuevoCursoForm() {
   const router = useRouter();
@@ -115,6 +116,7 @@ export default function NuevoCursoForm() {
         <input
           name="imageFile"
           type="file"
+          data-max-mb={MAX_PORTADA_MB}
           accept="image/*"
           disabled={loading}
           className="w-full text-xs text-ink-600 file:mr-4 file:py-1.5 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-lilac-50 file:text-lilac-700 hover:file:bg-lilac-100 bg-white border border-lilac-200 rounded-xl p-1 focus:outline-none disabled:opacity-50"
@@ -127,6 +129,7 @@ export default function NuevoCursoForm() {
         <input
           name="brochureFile"
           type="file"
+          data-max-mb={MAX_BROCHURE_MB}
           accept=".pdf,image/*"
           disabled={loading}
           className="w-full text-xs text-ink-600 file:mr-4 file:py-1.5 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-lilac-50 file:text-lilac-700 hover:file:bg-lilac-100 bg-white border border-lilac-200 rounded-xl p-1 focus:outline-none disabled:opacity-50"
