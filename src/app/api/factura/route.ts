@@ -278,10 +278,14 @@ export async function POST(req: Request) {
     const esProduccion     = config.ambiente === "2";
     const enviarAlSRI      = esProduccion || tieneCertificado; // pruebas con cert = real
 
-    let sri_status: string = "authorized";
-    let sri_authorization_number: string = claveAcceso;
-    let sri_authorization_date: string   = new Date().toISOString();
-    let sri_error_messages: any = null;
+    // Sin envío al SRI (pruebas sin certificado) la factura NO se autoriza:
+    // queda como "draft" (Borrador) sin número de autorización.
+    let sri_status: string = enviarAlSRI ? "authorized" : "draft";
+    let sri_authorization_number: string | null = enviarAlSRI ? claveAcceso : null;
+    let sri_authorization_date: string | null   = enviarAlSRI ? new Date().toISOString() : null;
+    let sri_error_messages: any = enviarAlSRI
+      ? null
+      : [{ mensaje: "No enviada al SRI: ambiente de pruebas sin certificado .p12 configurado." }];
     let finalXmlToSave = xmlFactura;
 
     if (enviarAlSRI) {
@@ -356,6 +360,14 @@ export async function POST(req: Request) {
         sri_authorization_date,
         sri_error_messages,
       }).eq("id", invoice.id);
+    } else {
+      // No se envió al SRI: dejar la factura en Borrador en lugar de "submitting"/autorizada
+      await supabase.from("invoices").update({
+        sri_status,
+        sri_authorization_number: null,
+        sri_authorization_date: null,
+        sri_error_messages,
+      }).eq("id", invoice.id);
     }
 
     if (module_enrollment_ids && Array.isArray(module_enrollment_ids) && module_enrollment_ids.length > 0) {
@@ -415,8 +427,8 @@ export async function POST(req: Request) {
 
         const pdfBuffer = await generateRidePdf(invoiceData, {
           invoiceNumber,
-          authorizationNumber: sri_authorization_number,
-          authorizationDate: sri_authorization_date
+          authorizationNumber: sri_authorization_number ?? claveAcceso,
+          authorizationDate: sri_authorization_date ?? new Date().toISOString()
         });
         
         const xmlBuffer = Buffer.from(finalXmlToSave, "utf-8");
@@ -522,6 +534,7 @@ export async function POST(req: Request) {
       invoice_id: invoice.id,
       invoice_number: invoiceNumber,
       clave_acceso: claveAcceso,
+      sri_status,
       xml: xmlFactura,
     });
 
