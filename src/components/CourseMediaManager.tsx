@@ -59,10 +59,14 @@ export default function CourseMediaManager({
     }
 
     try {
-      await updateCourseMediaAction(formData);
-      setOpenModal(false);
-      setFile(null);
-      router.refresh();
+      const res = await updateCourseMediaAction(formData);
+      if (res.success) {
+        setOpenModal(false);
+        setFile(null);
+        router.refresh();
+      } else {
+        setErrorMsg(res.error);
+      }
     } catch (err: any) {
       setErrorMsg(err.message || "Error al subir el archivo.");
     } finally {
@@ -87,8 +91,12 @@ export default function CourseMediaManager({
     }
 
     try {
-      await updateCourseMediaAction(formData);
-      router.refresh();
+      const res = await updateCourseMediaAction(formData);
+      if (res.success) {
+        router.refresh();
+      } else {
+        alert(res.error);
+      }
     } catch (err: any) {
       alert(err.message || "Error al eliminar el archivo.");
     } finally {

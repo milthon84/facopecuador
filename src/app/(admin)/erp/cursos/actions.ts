@@ -373,7 +373,7 @@ export async function updateCourseMediaAction(formData: FormData) {
   await assertWritePermission("/erp/cursos");
 
   const courseId = formData.get("courseId") as string;
-  if (!courseId) throw new Error("ID de curso no proporcionado.");
+  if (!courseId) return { success: false as const, error: "ID de curso no proporcionado." };
 
   const imageFile = formData.get("imageFile") as File | null;
   const brochureFile = formData.get("brochureFile") as File | null;
@@ -385,16 +385,23 @@ export async function updateCourseMediaAction(formData: FormData) {
     updated_at: new Date().toISOString(),
   };
 
-  if (removeImage) {
-    updateData.image_url = null;
-  } else if (imageFile && imageFile.size > 0) {
-    updateData.image_url = await uploadImageBannerFile(supabase, imageFile);
-  }
+  // Devolvemos el error como resultado: en producción Next oculta el mensaje de
+  // los errores lanzados desde Server Actions.
+  try {
+    if (removeImage) {
+      updateData.image_url = null;
+    } else if (imageFile && imageFile.size > 0) {
+      updateData.image_url = await uploadImageBannerFile(supabase, imageFile);
+    }
 
-  if (removeBrochure) {
-    updateData.brochure_url = null;
-  } else if (brochureFile && brochureFile.size > 0) {
-    updateData.brochure_url = await uploadBrochureFile(supabase, brochureFile);
+    if (removeBrochure) {
+      updateData.brochure_url = null;
+    } else if (brochureFile && brochureFile.size > 0) {
+      updateData.brochure_url = await uploadBrochureFile(supabase, brochureFile);
+    }
+  } catch (err: any) {
+    console.error("[updateCourseMediaAction] Error al subir archivo:", err?.message);
+    return { success: false as const, error: err?.message || "No se pudo subir el archivo." };
   }
 
   const { error } = await supabase
@@ -403,14 +410,18 @@ export async function updateCourseMediaAction(formData: FormData) {
     .eq("id", courseId);
 
   if (error) {
-    throw new Error(parseDbError(error.message) || "Error al actualizar archivos del curso.");
+    console.error("[updateCourseMediaAction] Error al actualizar curso:", error.message);
+    return {
+      success: false as const,
+      error: parseDbError(error.message) || "Error al actualizar archivos del curso.",
+    };
   }
 
   revalidatePath("/");
   revalidatePath("/cursos");
   revalidatePath(`/erp/cursos/${courseId}`);
   revalidatePath("/erp/cursos");
-  return { success: true };
+  return { success: true as const };
 }
 
 export async function updateCourseAction(payload: {
