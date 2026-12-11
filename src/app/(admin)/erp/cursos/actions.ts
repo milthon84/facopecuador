@@ -106,6 +106,21 @@ export async function copyCourseAction(courseId: string) {
   return { success: true, newCourseId: newCourse.id };
 }
 
+/** Número de módulo: entero mayor o igual a 0 (00, 01, 02…). */
+function assertValidModuleNumber(number: number): void {
+  if (!Number.isInteger(number) || number < 0) {
+    throw new Error("El número del módulo debe ser un entero mayor o igual a 0.");
+  }
+}
+
+/** Traduce el error de la restricción uq_course_module_number a un mensaje claro. */
+function moduleNumberError(error: { code?: string; message?: string }, number: number): Error {
+  if (error.code === "23505") {
+    return new Error(`Ya existe un módulo con el número ${String(number).padStart(2, "0")} en este curso.`);
+  }
+  return new Error(error.message || "Error al guardar el módulo.");
+}
+
 export async function updateModuleAction(payload: {
   id: string;
   courseId: string;
@@ -123,13 +138,14 @@ export async function updateModuleAction(payload: {
   if (!id || !courseId || !name || isNaN(number) || isNaN(cost)) {
     throw new Error("Datos de módulo inválidos.");
   }
+  assertValidModuleNumber(Number(number));
 
   const supabase = createAdminClient();
 
   const { error } = await supabase
     .from("curso_modulos")
     .update({
-      number,
+      number: Number(number),
       name,
       cost,
       description: description || null,
@@ -140,7 +156,7 @@ export async function updateModuleAction(payload: {
     .eq("id", id);
 
   if (error) {
-    throw new Error(error.message || "Error al actualizar el módulo.");
+    throw moduleNumberError(error, Number(number));
   }
 
   // Actualizar asignaciones de profesores del módulo
@@ -168,6 +184,7 @@ export async function updateModuleAction(payload: {
 
 export async function createModuleAction(payload: {
   courseId: string;
+  number?: number | null;
   name: string;
   cost: number;
   description?: string | null;
@@ -176,7 +193,7 @@ export async function createModuleAction(payload: {
 }) {
   await assertWritePermission("/erp/cursos");
 
-  const { courseId, name, cost, description, date, teacherIds } = payload;
+  const { courseId, number, name, cost, description, date, teacherIds } = payload;
 
   if (!courseId || !name?.trim() || isNaN(cost) || cost < 0) {
     throw new Error("Por favor completa los campos requeridos (nombre válido y costo mayor o igual a 0).");
@@ -184,22 +201,27 @@ export async function createModuleAction(payload: {
 
   const supabase = createAdminClient();
 
-  // Obtener siguiente número de módulo
-  const { data: existingMods } = await supabase
-    .from("curso_modulos")
-    .select("number")
-    .eq("course_id", courseId)
-    .order("number", { ascending: false })
-    .limit(1);
-
-  const nextNumber = existingMods && existingMods.length > 0 ? (existingMods[0].number || 0) + 1 : 1;
+  let moduleNumber: number;
+  if (number === undefined || number === null) {
+    // Sin número elegido: siguiente número disponible
+    const { data: existingMods } = await supabase
+      .from("curso_modulos")
+      .select("number")
+      .eq("course_id", courseId)
+      .order("number", { ascending: false })
+      .limit(1);
+    moduleNumber = existingMods && existingMods.length > 0 ? (existingMods[0].number || 0) + 1 : 1;
+  } else {
+    assertValidModuleNumber(Number(number));
+    moduleNumber = Number(number);
+  }
 
   // Insertar módulo
   const { data: insertedMod, error } = await supabase
     .from("curso_modulos")
     .insert({
       course_id: courseId,
-      number: nextNumber,
+      number: moduleNumber,
       name: name.trim(),
       cost: Number(cost),
       description: description?.trim() || null,
@@ -210,7 +232,7 @@ export async function createModuleAction(payload: {
     .single();
 
   if (error || !insertedMod) {
-    throw new Error(error?.message || "Error al crear el módulo.");
+    throw moduleNumberError(error ?? {}, moduleNumber);
   }
 
   // Asignar profesores al módulo si fueron seleccionados

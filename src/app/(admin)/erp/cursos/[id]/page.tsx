@@ -316,6 +316,7 @@ export default async function CursoDetallePage({
                 <CreateModuleModal
                   courseId={id}
                   allTeachers={allTeachers}
+                  existingNumbers={modules.map((m: any) => Number(m.number))}
                   buttonText="Nuevo Módulo"
                 />
               )}
@@ -345,7 +346,7 @@ export default async function CursoDetallePage({
                 {modules.map((m: any) => {
                   const mTeachers = m.modulo_profesores || [];
                   const mTeacherIds = mTeachers.map((mt: any) => mt.teacher_id);
-                  const moduleNum = String(m.number || 1).padStart(2, "0");
+                  const moduleNum = String(m.number ?? 0).padStart(2, "0");
 
                   return (
                     <div
