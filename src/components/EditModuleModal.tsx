@@ -72,8 +72,8 @@ export default function EditModuleModal({ module, allTeachers = [], assignedTeac
       setErrorMsg("El nombre del módulo es obligatorio.");
       return;
     }
-    if (isNaN(number) || number < 1) {
-      setErrorMsg("El número del módulo debe ser mayor a 0.");
+    if (isNaN(number) || !Number.isInteger(number) || number < 0) {
+      setErrorMsg("El número del módulo debe ser un entero mayor o igual a 0 (00, 01, 02…).");
       return;
     }
     if (isNaN(cost) || cost < 0) {
@@ -126,19 +126,36 @@ export default function EditModuleModal({ module, allTeachers = [], assignedTeac
         maxWidth="max-w-md"
       >
         <form onSubmit={handleSave} className="space-y-4">
-          <div>
-            <label className="block text-xs font-semibold text-ink-700 mb-1">
-              Nombre del módulo *
-            </label>
-            <input
-              type="text"
-              required
-              disabled={loading}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Ej: Módulo I: Diagnóstico inicial"
-              className="w-full px-3.5 py-2 text-sm border border-lilac-200 rounded-xl outline-none focus:ring-2 focus:ring-lilac-400 bg-white transition"
-            />
+          <div className="grid grid-cols-[7rem_1fr] gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-ink-700 mb-1">
+                Número *
+              </label>
+              <input
+                type="number"
+                min="0"
+                step="1"
+                required
+                disabled={loading}
+                value={Number.isNaN(number) ? "" : number}
+                onChange={(e) => setNumber(e.target.value === "" ? NaN : Number(e.target.value))}
+                className="w-full px-3.5 py-2 text-sm border border-lilac-200 rounded-xl outline-none focus:ring-2 focus:ring-lilac-400 bg-white transition font-mono font-bold"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-ink-700 mb-1">
+                Nombre del módulo *
+              </label>
+              <input
+                type="text"
+                required
+                disabled={loading}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Ej: Diagnóstico inicial"
+                className="w-full px-3.5 py-2 text-sm border border-lilac-200 rounded-xl outline-none focus:ring-2 focus:ring-lilac-400 bg-white transition"
+              />
+            </div>
           </div>
 
           <div>

@@ -16,13 +16,20 @@ interface TeacherOption {
 interface CreateModuleModalProps {
   courseId: string;
   allTeachers?: TeacherOption[];
+  /** Números ya usados por los módulos del curso: sugiere el siguiente y evita duplicados. */
+  existingNumbers?: number[];
   buttonText?: string;
   variant?: "primary" | "empty_state" | "outline";
+}
+
+function suggestNextNumber(existing: number[]): number {
+  return existing.length > 0 ? Math.max(...existing) + 1 : 1;
 }
 
 export default function CreateModuleModal({
   courseId,
   allTeachers = [],
+  existingNumbers = [],
   buttonText = "Nuevo Módulo",
   variant = "primary",
 }: CreateModuleModalProps) {
@@ -31,6 +38,7 @@ export default function CreateModuleModal({
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  const [moduleNumber, setModuleNumber] = useState<string>("");
   const [name, setName] = useState("");
   const [cost, setCost] = useState<string>("");
   const [description, setDescription] = useState("");
@@ -40,6 +48,7 @@ export default function CreateModuleModal({
   function handleOpen(e?: React.MouseEvent) {
     e?.preventDefault();
     e?.stopPropagation();
+    setModuleNumber(String(suggestNextNumber(existingNumbers)));
     setName("");
     setCost("");
     setDescription("");
@@ -56,6 +65,16 @@ export default function CreateModuleModal({
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+
+    const numModule = Number(moduleNumber);
+    if (moduleNumber.trim() === "" || !Number.isInteger(numModule) || numModule < 0) {
+      setErrorMsg("El número del módulo debe ser un entero mayor o igual a 0 (00, 01, 02…).");
+      return;
+    }
+    if (existingNumbers.includes(numModule)) {
+      setErrorMsg(`Ya existe un módulo con el número ${String(numModule).padStart(2, "0")} en este curso.`);
+      return;
+    }
 
     if (!name.trim()) {
       setErrorMsg("El nombre del módulo es obligatorio.");
@@ -74,6 +93,7 @@ export default function CreateModuleModal({
     try {
       await createModuleAction({
         courseId,
+        number: numModule,
         name: name.trim(),
         cost: numCost,
         description: description.trim() || null,
@@ -132,20 +152,37 @@ export default function CreateModuleModal({
         maxWidth="max-w-lg"
       >
         <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label className="block text-xs font-bold text-ink-800 mb-1.5">
-              Nombre del módulo <span className="text-red-500">*</span>
-            </label>
-            <input
-              type="text"
-              required
-              disabled={loading}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Ej: Módulo I: Diagnóstico Clínico y Fotografía"
-              className="w-full px-3.5 py-2.5 text-sm border border-lilac-200 rounded-xl outline-none focus:ring-2 focus:ring-lilac-400 bg-white transition"
-              autoFocus
-            />
+          <div className="grid grid-cols-[7rem_1fr] gap-3">
+            <div>
+              <label className="block text-xs font-bold text-ink-800 mb-1.5">
+                Número <span className="text-red-500">*</span>
+              </label>
+              <input
+                type="number"
+                min="0"
+                step="1"
+                required
+                disabled={loading}
+                value={moduleNumber}
+                onChange={(e) => setModuleNumber(e.target.value)}
+                className="w-full px-3.5 py-2.5 text-sm border border-lilac-200 rounded-xl outline-none focus:ring-2 focus:ring-lilac-400 bg-white transition font-mono font-bold"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-ink-800 mb-1.5">
+                Nombre del módulo <span className="text-red-500">*</span>
+              </label>
+              <input
+                type="text"
+                required
+                disabled={loading}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Ej: Diagnóstico Clínico y Fotografía"
+                className="w-full px-3.5 py-2.5 text-sm border border-lilac-200 rounded-xl outline-none focus:ring-2 focus:ring-lilac-400 bg-white transition"
+                autoFocus
+              />
+            </div>
           </div>
 
           <div>
