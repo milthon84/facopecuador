@@ -568,7 +568,6 @@ export default function GastosListClient({
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
-          {canEdit && <DescargarSriButton activeMonth={activeMonth} />}
           {canEdit && (
             <Link
               href="/erp/gastos/nuevo"
@@ -1042,7 +1041,8 @@ export default function GastosListClient({
                   </p>
                 </div>
               </div>
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex items-start gap-2 shrink-0">
+                {canEdit && <DescargarSriButton activeMonth={activeMonth} />}
                 {canEdit && (
                   <button
                     type="button"
