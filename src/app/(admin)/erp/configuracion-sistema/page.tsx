@@ -7,6 +7,7 @@ import Link from "next/link";
 import { ArrowLeft, Save, Building2, Key, Hash, AlertTriangle, Settings, Bot } from "lucide-react";
 import SriAmbienteSection from "@/components/SriAmbienteSection";
 import IaGlobalConfigSection from "@/components/IaGlobalConfigSection";
+import SriCredencialesSection from "@/components/SriCredencialesSection";
 
 export const dynamic = "force-dynamic";
 
@@ -174,6 +175,9 @@ export default async function ConfiguracionSistemaPage(props: { searchParams: Pr
       <div className="bg-white border border-lilac-100 rounded-2xl shadow-xs">
         <IaGlobalConfigSection />
       </div>
+
+      {/* ── 1b. Credenciales del SRI (descarga de comprobantes) ─── */}
+      <SriCredencialesSection />
 
       {/* ── 2. Datos del Emisor SRI ───────────────────────────── */}
       <div className="bg-white border border-lilac-100 rounded-2xl shadow-xs">

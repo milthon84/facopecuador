@@ -25,16 +25,21 @@ const TWOCAPTCHA = "https://api.2captcha.com";
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg.type !== "descargar-claves") return false;
-  descargarClaves(Number(msg.anio), Number(msg.mes))
+  descargarClaves(Number(msg.anio), Number(msg.mes), msg.creds || {})
     .then((claves) => sendResponse({ ok: true, claves }))
     .catch((err) => sendResponse({ ok: false, error: err.message || String(err) }));
   return true; // respuesta asíncrona
 });
 
-async function descargarClaves(anio, mes) {
-  const cfg = await chrome.storage.local.get(["sriRuc", "sriPassword", "captchaKey"]);
+// Las credenciales llegan desde FACOP solo para esta descarga. Se usan en memoria y no se guardan.
+async function descargarClaves(anio, mes, creds) {
+  const cfg = {
+    sriRuc: creds.ruc,
+    sriPassword: creds.password,
+    captchaKey: creds.captchaKey || null,
+  };
   if (!cfg.sriRuc || !cfg.sriPassword) {
-    throw new Error("Configura el RUC y la clave del SRI en el ícono de la extensión.");
+    throw new Error("Faltan las credenciales del SRI. Pídele al administrador que las configure en el sistema.");
   }
   if (!MESES[mes - 1]) throw new Error("Mes inválido.");
 
