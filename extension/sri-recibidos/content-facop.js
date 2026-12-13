@@ -8,6 +8,13 @@ function responder(payload) {
 
 window.addEventListener("message", (ev) => {
   if (ev.source !== window || !ev.data || ev.data.source !== "facop") return;
+
+  // Ping: la página verifica que la extensión esté cargada en esta pestaña.
+  if (ev.data.type === "FACOP_SRI_PING") {
+    responder({ type: "FACOP_SRI_PONG", version: chrome.runtime.getManifest().version });
+    return;
+  }
+
   if (ev.data.type !== "FACOP_SRI_DESCARGAR") return;
 
   chrome.runtime.sendMessage(
