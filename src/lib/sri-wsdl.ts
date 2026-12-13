@@ -251,3 +251,47 @@ export async function enviarYAutorizar(
 
   return { recepcion, autorizacion };
 }
+
+// ── Descarga del XML autorizado (comprobantes recibidos) ───────────────────
+
+export interface SriComprobanteAutorizado {
+  estado: SriAutorizacionResult["estado"] | string;
+  numeroAutorizacion?: string;
+  fechaAutorizacion?: string;
+  /** XML del comprobante original (sin el CDATA), solo si está AUTORIZADO */
+  comprobanteXml?: string;
+}
+
+/**
+ * Pide a la autorización del SRI el comprobante completo por clave de acceso.
+ * Usado para cargar facturas recibidas sin depender del TXT del portal.
+ */
+export async function consultarComprobanteAutorizado(
+  claveAcceso: string,
+  ambiente: "1" | "2" = "2"
+): Promise<SriComprobanteAutorizado> {
+  const envelope = [
+    `<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" xmlns:aut="http://ec.gob.sri.ws.autorizacion">`,
+    `<soapenv:Header/><soapenv:Body>`,
+    `<aut:autorizacionComprobante><claveAccesoComprobante>${claveAcceso}</claveAccesoComprobante></aut:autorizacionComprobante>`,
+    `</soapenv:Body></soapenv:Envelope>`,
+  ].join("");
+
+  const responseXml = await soapPost(ENDPOINTS.autorizacion[ambiente], envelope, "");
+  const autorizacionXml = extractTag(responseXml, "autorizacion");
+  if (!autorizacionXml) {
+    const numComp = extractTag(responseXml, "numeroComprobantes");
+    return { estado: numComp === "0" ? "NO CONSTA" : "EN PROCESO" };
+  }
+
+  const estado = extractTag(autorizacionXml, "estado");
+  const compRaw = extractTag(autorizacionXml, "comprobante");
+  const comprobanteXml = compRaw.replace(/^<!\[CDATA\[/, "").replace(/\]\]>$/, "").trim();
+
+  return {
+    estado,
+    numeroAutorizacion: extractTag(autorizacionXml, "numeroAutorizacion") || undefined,
+    fechaAutorizacion: extractTag(autorizacionXml, "fechaAutorizacion") || undefined,
+    comprobanteXml: comprobanteXml || undefined,
+  };
+}

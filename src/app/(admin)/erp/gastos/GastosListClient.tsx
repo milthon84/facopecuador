@@ -54,6 +54,7 @@ import {
   formatExpenseDocNumber,
 } from "@/lib/expense-areas";
 import { linkExpenseToFactura, deleteOrVoidExpense, importSriRecibidosAction, ignoreSriFacturaAction } from "./actions";
+import DescargarSriButton from "./DescargarSriButton";
 import { decodeSriFileBytes, parseSriRecibidosText, SriParseResult } from "@/lib/sri-recibidos-parser";
 import StandardModal from "@/components/StandardModal";
 
@@ -567,6 +568,7 @@ export default function GastosListClient({
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
+          {canEdit && <DescargarSriButton activeMonth={activeMonth} />}
           {canEdit && (
             <Link
               href="/erp/gastos/nuevo"
