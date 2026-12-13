@@ -16,6 +16,7 @@ type Resumen = {
   insertadas: number;
   noFacturas: number;
   noAutorizadas: number;
+  documentosGuardados: number;
   errores: number;
   noEncontradasEnSri: { clave_acceso: string; razon_social: string | null; total: number }[];
 };
@@ -68,6 +69,7 @@ export default function DescargarSriButton({ activeMonth }: { activeMonth: strin
             insertadas: body.insertadas,
             noFacturas: body.noFacturas,
             noAutorizadas: body.noAutorizadas?.length ?? 0,
+            documentosGuardados: body.documentosGuardados ?? 0,
             errores: body.errores?.length ?? 0,
             noEncontradasEnSri: body.noEncontradasEnSri ?? [],
           });
@@ -159,6 +161,9 @@ export default function DescargarSriButton({ activeMonth }: { activeMonth: strin
             {resumen.totalClaves} claves: {resumen.insertadas} nuevas como pendientes, {resumen.yaExistian} ya
             estaban.
           </p>
+          {resumen.documentosGuardados > 0 && (
+            <p>{resumen.documentosGuardados} nota(s) de crédito, débito o retención guardadas en "Notas y retenciones".</p>
+          )}
           {resumen.noAutorizadas > 0 && <p>{resumen.noAutorizadas} sin autorización en el SRI.</p>}
           {resumen.noFacturas > 0 && <p>{resumen.noFacturas} que no son facturas (omitidas).</p>}
           {resumen.errores > 0 && <p className="text-red-600">{resumen.errores} con error al consultar el SRI.</p>}
