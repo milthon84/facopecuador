@@ -1,5 +1,5 @@
 import { createAdminClient } from "@/lib/supabase/admin";
-import { createRetencionRecibidaJournalEntry } from "@/lib/accounting";
+import { createRetencionRecibidaJournalEntry, createNotaProveedorJournalEntry } from "@/lib/accounting";
 import type { DocumentoRecibidoXml } from "@/lib/sri-documentos-recibidos";
 
 /**
@@ -147,4 +147,112 @@ export async function aplicarRetencionRecibida(id: string, usuario: string): Pro
     .eq("id", id);
   if (updErr) throw new Error(`El asiento se creó pero no se marcó la retención: ${updErr.message}`);
   return entryId;
+}
+
+/**
+ * Aplica una nota de crédito (04) o de débito (05) recibida. Usa las cuentas de gasto del
+ * gasto registrado de la factura original. Si la factura no está registrada, no genera nada.
+ */
+export async function aplicarNotaRecibida(id: string, usuario: string): Promise<string> {
+  const supabase = createAdminClient();
+  const { data: doc, error } = await supabase
+    .from("documentos_recibidos_sri")
+    .select("*")
+    .eq("id", id)
+    .maybeSingle();
+  if (error || !doc) throw new Error("No se encontró el documento.");
+  if (doc.estado === "aplicado") throw new Error("Este documento ya fue aplicado.");
+  if (!doc.num_doc_sustento || !doc.ruc_emisor) {
+    throw new Error("La nota no indica la factura que modifica. Revísala a mano.");
+  }
+
+  // 1. Factura original recibida (mismo proveedor y mismo número)
+  const { data: original } = await supabase
+    .from("facturas_recibidas")
+    .select("clave_acceso")
+    .eq("ruc_emisor", doc.ruc_emisor)
+    .eq("numero_comprobante", `Factura ${doc.num_doc_sustento}`)
+    .limit(1)
+    .maybeSingle();
+  if (!original) {
+    throw new Error(
+      `No encuentro la factura ${doc.num_doc_sustento} de ${doc.razon_social ?? doc.ruc_emisor} en facturas recibidas. El documento queda pendiente.`
+    );
+  }
+
+  // 2. Gasto registrado de esa factura
+  const { data: gasto } = await supabase
+    .from("expenses")
+    .select("id")
+    .eq("factura_recibida_clave_acceso", original.clave_acceso)
+    .eq("status", "registered")
+    .limit(1)
+    .maybeSingle();
+  if (!gasto) {
+    throw new Error(
+      `La factura ${doc.num_doc_sustento} todavía no está registrada como gasto. Regístrala primero y vuelve a aplicar la nota.`
+    );
+  }
+
+  // 3. Cuentas de gasto del asiento original de ese gasto
+  const { data: asientos } = await supabase
+    .from("journal_entries")
+    .select("id")
+    .eq("reference_type", "expense")
+    .eq("reference_id", gasto.id);
+  const asientoIds = (asientos || []).map((a: any) => a.id);
+  if (asientoIds.length === 0) {
+    throw new Error("El gasto de la factura original no tiene asiento contable. No se puede aplicar la nota.");
+  }
+  const { data: lineas } = await supabase
+    .from("journal_lines")
+    .select("account_code, account_name, debit")
+    .in("journal_entry_id", asientoIds);
+  const gastoLines = new Map<string, { account_code: string; account_name: string; amount: number }>();
+  for (const l of lineas || []) {
+    // En el asiento del gasto, lo que no es IVA ni cuenta por pagar son las cuentas de gasto o activo
+    if (l.account_code !== "1.1.03.01" && l.account_code !== "2.1.01.01") {
+      const actual = gastoLines.get(l.account_code);
+      const debit = Number(l.debit) || 0;
+      if (actual) actual.amount += debit;
+      else gastoLines.set(l.account_code, { account_code: l.account_code, account_name: l.account_name, amount: debit });
+    }
+  }
+  const lista = [...gastoLines.values()].filter((g) => g.amount > 0);
+  if (lista.length === 0) {
+    throw new Error("No encuentro las cuentas de gasto de la factura original en su asiento.");
+  }
+
+  const tipo = doc.tipo_comprobante as "04" | "05";
+  const entryId = await createNotaProveedorJournalEntry({
+    tipo,
+    fecha: doc.fecha_emision,
+    clave_acceso: doc.clave_acceso,
+    razon_social: doc.razon_social || doc.ruc_emisor,
+    numero_comprobante: doc.numero_comprobante,
+    subtotal: Number(doc.subtotal) || 0,
+    iva: Number(doc.iva) || 0,
+    total: Number(doc.total) || 0,
+    gastoLines: lista,
+    user_email: usuario,
+  });
+
+  const { error: updErr } = await supabase
+    .from("documentos_recibidos_sri")
+    .update({ estado: "aplicado", journal_entry_id: entryId, factura_recibida_clave: original.clave_acceso })
+    .eq("id", id);
+  if (updErr) throw new Error(`El asiento se creó pero no se marcó la nota: ${updErr.message}`);
+  return entryId;
+}
+
+/** Punto de entrada: aplica retenciones (07) o notas (04/05) según su tipo. */
+export async function aplicarDocumentoRecibido(id: string, usuario: string): Promise<string> {
+  const { data } = await createAdminClient()
+    .from("documentos_recibidos_sri")
+    .select("tipo_comprobante")
+    .eq("id", id)
+    .maybeSingle();
+  if (!data) throw new Error("No se encontró el documento.");
+  if (data.tipo_comprobante === "07") return aplicarRetencionRecibida(id, usuario);
+  return aplicarNotaRecibida(id, usuario);
 }

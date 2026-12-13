@@ -1749,3 +1749,66 @@ export async function createRetencionRecibidaJournalEntry(params: {
     user_email: params.user_email ?? null,
   });
 }
+
+// ── Nota de crédito (04) o nota de débito (05) recibida de un proveedor ─────
+// Nota de crédito: baja la cuenta por pagar y el gasto/activo original, y reversa el IVA.
+// Nota de débito: lo contrario. Los gastos se reparten en las mismas cuentas de la factura original.
+export async function createNotaProveedorJournalEntry(params: {
+  tipo: "04" | "05";
+  fecha: string;
+  clave_acceso: string;
+  razon_social: string;
+  numero_comprobante: string;
+  subtotal: number;
+  iva: number;
+  total: number;
+  gastoLines: { account_code: string; account_name: string; amount: number }[];
+  user_email?: string | null;
+}): Promise<string> {
+  if (!params.fecha) throw new Error("La fecha de la nota es obligatoria.");
+  await assertMonthOpen(params.fecha);
+
+  const subtotal = r2(Number(params.subtotal) || 0);
+  const iva = r2(Number(params.iva) || 0);
+  const total = r2(Number(params.total) || 0);
+  if (total <= 0) throw new Error("La nota no tiene valores para registrar.");
+  if (params.gastoLines.length === 0) throw new Error("No hay cuentas de gasto de la factura original.");
+
+  // Repartir el subtotal entre las cuentas de gasto originales, proporcional a cada una
+  const base = params.gastoLines.reduce((s, l) => s + l.amount, 0);
+  const repartidas: JournalLine[] = [];
+  let acumulado = 0;
+  params.gastoLines.forEach((l, idx) => {
+    const esUltima = idx === params.gastoLines.length - 1;
+    const monto = esUltima ? r2(subtotal - acumulado) : r2((subtotal * l.amount) / base);
+    acumulado = r2(acumulado + monto);
+    repartidas.push({
+      account_code: l.account_code,
+      account_name: l.account_name,
+      debit: params.tipo === "05" ? monto : 0,
+      credit: params.tipo === "04" ? monto : 0,
+      description: `${params.numero_comprobante}`,
+    });
+  });
+
+  const lines: JournalLine[] = [];
+  if (params.tipo === "04") {
+    lines.push({ account_code: "2.1.01.01", account_name: "Cuentas por Pagar Proveedores", debit: total, credit: 0, description: `Nota de crédito ${params.numero_comprobante}` });
+    lines.push(...repartidas);
+    if (iva > 0) lines.push({ account_code: "1.1.03.01", account_name: "Crédito Tributario IVA", debit: 0, credit: iva, description: `Reversa IVA ${params.numero_comprobante}` });
+  } else {
+    lines.push(...repartidas);
+    if (iva > 0) lines.push({ account_code: "1.1.03.01", account_name: "Crédito Tributario IVA", debit: iva, credit: 0, description: `IVA ${params.numero_comprobante}` });
+    lines.push({ account_code: "2.1.01.01", account_name: "Cuentas por Pagar Proveedores", debit: 0, credit: total, description: `Nota de débito ${params.numero_comprobante}` });
+  }
+
+  const etiqueta = params.tipo === "04" ? "Nota de crédito" : "Nota de débito";
+  return insertJournalEntry({
+    entry_date: params.fecha,
+    description: `${etiqueta} recibida de ${params.razon_social} · ${params.numero_comprobante} · clave ${params.clave_acceso}`,
+    reference_type: "manual",
+    reference_id: null,
+    lines,
+    user_email: params.user_email ?? null,
+  });
+}

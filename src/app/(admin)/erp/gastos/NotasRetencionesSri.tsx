@@ -51,7 +51,7 @@ export default function NotasRetencionesSri({ activeMonth, canEdit }: { activeMo
     startTransition(async () => {
       const res = await aplicarRetencionAction(id);
       if (res.success) {
-        setOk("Retención aplicada: asiento creado.");
+        setOk("Asiento creado.");
         await cargar();
       } else {
         setError(res.error);
@@ -121,12 +121,12 @@ export default function NotasRetencionesSri({ activeMonth, canEdit }: { activeMo
                       )}
                     </td>
                     <td className="py-1.5 text-right">
-                      {esRet && f.estado !== "aplicado" && canEdit && (
+                      {f.estado !== "aplicado" && canEdit && (
                         <button
                           type="button"
                           onClick={() => aplicar(f.id)}
-                          disabled={pending || !f.vinculada}
-                          title={f.vinculada ? "Genera el asiento de crédito tributario" : "Falta la factura emitida"}
+                          disabled={pending || (esRet && !f.vinculada)}
+                          title={esRet ? (f.vinculada ? "Genera el asiento de crédito tributario" : "Falta la factura emitida") : "Genera el asiento contra la cuenta por pagar"}
                           className="text-xs bg-lilac-600 hover:bg-lilac-700 text-white px-2.5 py-1 rounded-lg font-semibold disabled:opacity-40"
                         >
                           Aplicar
