@@ -1,6 +1,8 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { consultarComprobanteAutorizado } from "@/lib/sri-wsdl";
 import { parseSriDate, parseSriNumber } from "@/lib/sri-recibidos-parser";
+import { parsearDocumentoRecibidoXml, type DocumentoRecibidoXml } from "@/lib/sri-documentos-recibidos";
+import { guardarDocumentosRecibidos } from "@/lib/sri-documentos-recibidos-db";
 
 /**
  * Carga comprobantes recibidos del SRI a partir de una lista de claves de acceso.
@@ -28,6 +30,8 @@ export interface SyncResult {
   yaExistian: number;
   insertadas: number;
   noFacturas: number;
+  /** Notas de crédito, de débito y retenciones guardadas en documentos_recibidos_sri */
+  documentosGuardados: number;
   noAutorizadas: { clave: string; estado: string }[];
   errores: { clave: string; motivo: string }[];
   /** Facturas ya registradas del mes que no aparecen en la lista del SRI (posible eliminación) */
@@ -96,7 +100,9 @@ export async function sincronizarClavesSri(params: {
     noAutorizadas: [],
     errores: [],
     noEncontradasEnSri: [],
+    documentosGuardados: 0,
   };
+  const docsComplementarios: DocumentoRecibidoXml[] = [];
 
   const claves = [...new Set(params.claves.map((c) => c.trim()))];
   const invalidas = claves.filter((c) => !CLAVE_RE.test(c));
@@ -120,7 +126,18 @@ export async function sincronizarClavesSri(params: {
     if (error) return { ...base, error: `Error consultando facturas_recibidas: ${error.message}` };
     for (const r of data || []) existentes.set(r.clave_acceso, r);
   }
-  const nuevas = claves.filter((c) => !existentes.has(c));
+  // Notas y retenciones ya guardadas en su propia tabla
+  const complementariasExistentes = new Set<string>();
+  for (let i = 0; i < claves.length; i += CHUNK) {
+    const { data, error } = await supabase
+      .from("documentos_recibidos_sri")
+      .select("clave_acceso")
+      .in("clave_acceso", claves.slice(i, i + CHUNK));
+    if (error) return { ...base, error: `Error consultando documentos_recibidos_sri: ${error.message}` };
+    for (const r of data || []) complementariasExistentes.add(r.clave_acceso);
+  }
+
+  const nuevas = claves.filter((c) => !existentes.has(c) && !complementariasExistentes.has(c));
   base.yaExistian = claves.length - nuevas.length;
 
   // 2. XML autorizado del SRI para las claves nuevas
@@ -144,6 +161,13 @@ export async function sincronizarClavesSri(params: {
       base.noAutorizadas.push({ clave: item.clave, estado: r.estado });
       continue;
     }
+    const codDoc = (r.comprobanteXml.match(/<codDoc>([^<]+)<\/codDoc>/) || [])[1];
+    if (codDoc === "04" || codDoc === "05" || codDoc === "07") {
+      const doc = parsearDocumentoRecibidoXml(r.comprobanteXml);
+      if (doc) docsComplementarios.push(doc);
+      else base.noFacturas++;
+      continue;
+    }
     const parsed = parsearFacturaXml(r.comprobanteXml);
     if ("noFactura" in parsed) {
       base.noFacturas++;
@@ -163,6 +187,13 @@ export async function sincronizarClavesSri(params: {
     if (error) return { ...base, error: `Error al insertar facturas: ${error.message}` };
   }
   base.insertadas = aInsertar.length;
+
+  // 3b. Notas de crédito, de débito y retenciones (tabla aparte)
+  try {
+    base.documentosGuardados = await guardarDocumentosRecibidos(docsComplementarios);
+  } catch (e: any) {
+    return { ...base, error: e?.message || "Error guardando notas y retenciones" };
+  }
 
   // 4. Facturas registradas del mes que no aparecen en la lista enviada
   const desde = `${params.anio}-${String(params.mes).padStart(2, "0")}-01`;

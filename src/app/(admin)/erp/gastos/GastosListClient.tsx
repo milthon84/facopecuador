@@ -55,6 +55,7 @@ import {
 } from "@/lib/expense-areas";
 import { linkExpenseToFactura, deleteOrVoidExpense, importSriRecibidosAction, ignoreSriFacturaAction } from "./actions";
 import DescargarSriButton from "./DescargarSriButton";
+import NotasRetencionesSri from "./NotasRetencionesSri";
 import { decodeSriFileBytes, parseSriRecibidosText, SriParseResult } from "@/lib/sri-recibidos-parser";
 import StandardModal from "@/components/StandardModal";
 
@@ -159,6 +160,7 @@ export default function GastosListClient({
   const [isPendingModalOpen, setIsPendingModalOpen] = useState(false);
   const [pendingSearch, setPendingSearch] = useState("");
   const [showSriUploadPanel, setShowSriUploadPanel] = useState(false);
+  const [showNotasRetenciones, setShowNotasRetenciones] = useState(false);
   const [sriRawText, setSriRawText] = useState<string>("");
   const [sriFileName, setSriFileName] = useState<string>("");
   const [sriParsePreview, setSriParsePreview] = useState<SriParseResult | null>(null);
@@ -1043,6 +1045,17 @@ export default function GastosListClient({
               </div>
               <div className="flex items-start gap-2 shrink-0">
                 {canEdit && <DescargarSriButton activeMonth={activeMonth} />}
+                <button
+                  type="button"
+                  onClick={() => setShowNotasRetenciones((v) => !v)}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                    showNotasRetenciones
+                      ? "bg-lilac-600 text-white border-lilac-600 shadow-xs"
+                      : "bg-white hover:bg-lilac-50 text-lilac-800 border-lilac-300 shadow-2xs"
+                  }`}
+                >
+                  <span>Notas y retenciones</span>
+                </button>
                 {canEdit && (
                   <button
                     type="button"
@@ -1069,6 +1082,13 @@ export default function GastosListClient({
                 </button>
               </div>
             </div>
+
+            {/* Notas de crédito, de débito y retenciones recibidas del mes */}
+            {showNotasRetenciones && (
+              <div className="px-5 py-3.5 border-b border-lilac-100 bg-white">
+                <NotasRetencionesSri activeMonth={activeMonth} canEdit={canEdit} />
+              </div>
+            )}
 
             {/* Panel de Importación Manual desde archivo SRI (.txt / .tsv / .csv) */}
             {showSriUploadPanel && canEdit && (

@@ -1681,3 +1681,71 @@ export async function deleteManualJournalEntry(entryId: string) {
 
   return true;
 }
+
+// ── Retención recibida de un cliente (comprobante 07) ───────────────────────
+// Crédito tributario (Renta o IVA) contra la cuenta por cobrar de la factura emitida.
+export function cuentaCxcPorArea(area: string | null | undefined): { code: string; name: string } {
+  const a = (area || "clinica").toLowerCase();
+  if (a === "cursos") return { code: "1.1.02.02", name: "Cuentas por Cobrar Alumnos (Cursos)" };
+  if (a === "coworking") return { code: "1.1.02.03", name: "Cuentas por Cobrar Inquilinos (Coworking)" };
+  if (a === "otros") return { code: "1.1.02.04", name: "Anticipos a Proveedores y Otras Ctas. por Cobrar" };
+  return { code: "1.1.02.01", name: "Cuentas por Cobrar Pacientes (Clínica)" };
+}
+
+export async function createRetencionRecibidaJournalEntry(params: {
+  fecha: string;
+  clave_acceso: string;
+  razon_social: string;
+  numero_comprobante: string;
+  area?: string | null;
+  retencion_renta: number;
+  retencion_iva: number;
+  user_id?: string | null;
+  user_email?: string | null;
+}): Promise<string> {
+  if (!params.fecha) throw new Error("La fecha de la retención es obligatoria.");
+  await assertMonthOpen(params.fecha);
+
+  const renta = r2(Number(params.retencion_renta) || 0);
+  const iva = r2(Number(params.retencion_iva) || 0);
+  const total = r2(renta + iva);
+  if (total <= 0) throw new Error("La retención no tiene valores para registrar.");
+
+  const cxc = cuentaCxcPorArea(params.area);
+  const lines: JournalLine[] = [];
+  if (renta > 0) {
+    lines.push({
+      account_code: "1.1.03.02",
+      account_name: "Crédito Tributario Impuesto a la Renta",
+      debit: renta,
+      credit: 0,
+      description: `Retención en la fuente de renta · ${params.numero_comprobante}`,
+    });
+  }
+  if (iva > 0) {
+    lines.push({
+      account_code: "1.1.03.01",
+      account_name: "Crédito Tributario IVA",
+      debit: iva,
+      credit: 0,
+      description: `Retención de IVA · ${params.numero_comprobante}`,
+    });
+  }
+  lines.push({
+    account_code: cxc.code,
+    account_name: cxc.name,
+    debit: 0,
+    credit: total,
+    description: `Cancela cobro por retención de ${params.razon_social}`,
+  });
+
+  return insertJournalEntry({
+    entry_date: params.fecha,
+    description: `Retención recibida de ${params.razon_social} · ${params.numero_comprobante} · clave ${params.clave_acceso}`,
+    reference_type: "manual",
+    reference_id: null,
+    lines,
+    user_id: params.user_id ?? null,
+    user_email: params.user_email ?? null,
+  });
+}
