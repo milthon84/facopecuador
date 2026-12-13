@@ -66,3 +66,31 @@ describe("construirArchivoPagoMasivo", () => {
     expect(construirArchivoPagoMasivo([])).toEqual({ contenido: "", errores: [], total: 0 });
   });
 });
+
+import { validarDatosBancariosProveedor } from "./pichincha-pagos-masivos";
+
+const DATOS_OK = {
+  razonSocial: "Proveedor SA",
+  ruc: "1790012345001",
+  nombreBeneficiario: "Proveedor SA",
+  tipoIdentificacion: "R",
+  numeroIdentificacion: "1790012345001",
+  banco: "Banco Pichincha",
+  tipoCuenta: "AHO",
+  numeroCuenta: "2100012345",
+  codigoBanco: "",
+};
+
+describe("validarDatosBancariosProveedor", () => {
+  it("acepta datos completos", () => {
+    expect(validarDatosBancariosProveedor(DATOS_OK)).toEqual([]);
+  });
+  it("permite dejar la cuenta vacía (proveedor sin datos aún)", () => {
+    expect(validarDatosBancariosProveedor({ ...DATOS_OK, tipoCuenta: "", numeroCuenta: "" })).toEqual([]);
+  });
+  it("marca cuenta a medias y formato incorrecto", () => {
+    expect(validarDatosBancariosProveedor({ ...DATOS_OK, numeroCuenta: "" })).toEqual(["falta el número de cuenta"]);
+    expect(validarDatosBancariosProveedor({ ...DATOS_OK, numeroCuenta: "21-x" })).toEqual(["el número de cuenta debe ser solo dígitos"]);
+    expect(validarDatosBancariosProveedor({ ...DATOS_OK, ruc: "123" })).toEqual(["el RUC del proveedor debe tener 13 dígitos"]);
+  });
+});

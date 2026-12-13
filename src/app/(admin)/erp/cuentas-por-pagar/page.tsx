@@ -144,6 +144,9 @@ export default async function CuentasPorPagarPage({
             <CreditCard className="text-red-600" /> Cuentas por Pagar
           </h1>
           <p className="text-sm text-ink-600">Gastos a crédito pendientes de pago a proveedores.</p>
+          <Link href="/erp/cuentas-por-pagar/proveedores" className="text-sm text-red-700 hover:underline">
+            Datos bancarios de proveedores
+          </Link>
         </div>
         <div className="flex flex-col items-end">
           <span className="text-xs text-ink-500">Total por pagar</span>

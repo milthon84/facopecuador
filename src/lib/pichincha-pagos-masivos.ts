@@ -101,3 +101,29 @@ export function construirArchivoPagoMasivo(filas: FilaPagoMasivo[]): ResultadoAr
     total: Math.round(total * 100) / 100,
   };
 }
+
+export type DatosBancariosProveedor = {
+  razonSocial: string;
+  ruc: string;
+  nombreBeneficiario: string;
+  tipoIdentificacion: string;
+  numeroIdentificacion: string;
+  banco: string;
+  tipoCuenta: string;
+  numeroCuenta: string;
+  codigoBanco: string;
+};
+
+// Valida el formulario de datos bancarios antes de guardarlo en el proveedor.
+export function validarDatosBancariosProveedor(d: DatosBancariosProveedor): string[] {
+  const errores: string[] = [];
+  if (!/^\d{13}$/.test(d.ruc)) errores.push("el RUC del proveedor debe tener 13 dígitos");
+  if (!limpiarTexto(d.nombreBeneficiario)) errores.push("falta el nombre del beneficiario");
+  if (!["C", "R", "P"].includes(d.tipoIdentificacion)) errores.push("tipo de identificación inválido");
+  if (!d.numeroIdentificacion.trim()) errores.push("falta el número de identificación");
+  if (d.tipoCuenta && !["AHO", "CTE"].includes(d.tipoCuenta)) errores.push("tipo de cuenta inválido");
+  if (d.numeroCuenta && !/^\d+$/.test(d.numeroCuenta)) errores.push("el número de cuenta debe ser solo dígitos");
+  if (d.tipoCuenta && !d.numeroCuenta) errores.push("falta el número de cuenta");
+  if (!d.tipoCuenta && d.numeroCuenta) errores.push("falta el tipo de cuenta");
+  return errores;
+}
