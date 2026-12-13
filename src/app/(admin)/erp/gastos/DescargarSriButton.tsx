@@ -28,12 +28,17 @@ export default function DescargarSriButton({ activeMonth }: { activeMonth: strin
   const [mensaje, setMensaje] = useState<string | null>(null);
   const [resumen, setResumen] = useState<Resumen | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pongRecibido = useRef(false);
 
   const disponible = activeMonth !== "all" && /^\d{4}-\d{2}$/.test(activeMonth);
 
   useEffect(() => {
     const onMessage = async (ev: MessageEvent) => {
       if (ev.source !== window || !ev.data || ev.data.source !== "facop-extension") return;
+      if (ev.data.type === "FACOP_SRI_PONG") {
+        pongRecibido.current = true;
+        return;
+      }
       if (timer.current) clearTimeout(timer.current);
 
       if (ev.data.type === "FACOP_SRI_ERROR") {
@@ -80,10 +85,23 @@ export default function DescargarSriButton({ activeMonth }: { activeMonth: strin
     };
   }, [activeMonth, router]);
 
-  const iniciar = () => {
+  const iniciar = async () => {
     if (!disponible) return;
     setMensaje(null);
     setResumen(null);
+
+    // 1. Verificar que la extensión esté cargada en esta pestaña
+    pongRecibido.current = false;
+    window.postMessage({ source: "facop", type: "FACOP_SRI_PING" }, window.location.origin);
+    await new Promise((r) => setTimeout(r, 1500));
+    if (!pongRecibido.current) {
+      setMensaje(
+        "No se detectó la extensión en esta pestaña. Instálala desde chrome://extensions (carpeta extension/sri-recibidos) y recarga esta página con F5."
+      );
+      return;
+    }
+
+    // 2. Pedir la descarga para el mes seleccionado
     setEstado("esperando");
     const [anio, mes] = activeMonth.split("-").map(Number);
     window.postMessage({ source: "facop", type: "FACOP_SRI_DESCARGAR", anio, mes, tipo: "todas" }, window.location.origin);
