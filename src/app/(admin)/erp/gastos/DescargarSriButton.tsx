@@ -26,6 +26,7 @@ export default function DescargarSriButton({ activeMonth }: { activeMonth: strin
   const router = useRouter();
   const [estado, setEstado] = useState<"idle" | "esperando" | "subiendo">("idle");
   const [mensaje, setMensaje] = useState<string | null>(null);
+  const [sinExtension, setSinExtension] = useState(false);
   const [resumen, setResumen] = useState<Resumen | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pongRecibido = useRef(false);
@@ -95,11 +96,10 @@ export default function DescargarSriButton({ activeMonth }: { activeMonth: strin
     window.postMessage({ source: "facop", type: "FACOP_SRI_PING" }, window.location.origin);
     await new Promise((r) => setTimeout(r, 1500));
     if (!pongRecibido.current) {
-      setMensaje(
-        "No se detectó la extensión en esta pestaña. Instálala desde chrome://extensions (carpeta extension/sri-recibidos) y recarga esta página con F5."
-      );
+      setSinExtension(true);
       return;
     }
+    setSinExtension(false);
 
     // 2. Pedir la descarga para el mes seleccionado
     setEstado("esperando");
@@ -133,6 +133,25 @@ export default function DescargarSriButton({ activeMonth }: { activeMonth: strin
       </button>
 
       {mensaje && <p className="text-[11px] text-red-600 max-w-xs text-right">{mensaje}</p>}
+
+      {sinExtension && (
+        <div className="text-[11px] text-ink-700 max-w-xs bg-lilac-50 border border-lilac-200 rounded-xl p-3 space-y-1.5">
+          <p className="font-semibold">Falta instalar la extensión de FACOP en este navegador.</p>
+          <ol className="list-decimal pl-4 space-y-0.5">
+            <li>Descarga el complemento y descomprímelo en una carpeta de tu PC.</li>
+            <li>En Chrome abre chrome://extensions y activa Modo desarrollador.</li>
+            <li>Pulsa Cargar descomprimida y elige la carpeta que contiene manifest.json. Luego recarga esta página con F5.</li>
+          </ol>
+          <a
+            href="/extensiones/sri-recibidos.zip"
+            download
+            className="inline-flex items-center gap-1.5 text-lilac-800 font-bold underline"
+          >
+            <Download size={13} />
+            Descargar extensión (.zip)
+          </a>
+        </div>
+      )}
 
       {resumen && (
         <div className="text-[11px] text-ink-600 max-w-xs text-right space-y-0.5">
