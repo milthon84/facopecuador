@@ -24,7 +24,7 @@ extensión espera hasta 3 minutos.
 
 - La clave del SRI y la API key de 2Captcha solo se guardan en `chrome.storage.local`
   de este navegador. No se envían al servidor de FACOP.
-- La extensión solo habla con `srienlinea.sri.gob.ec`, `api.2captcha.com` y `clinica.facop.com.ec`.
+- La extensión solo habla con `srienlinea.sri.gob.ec`, `api.2captcha.com` y los dominios de FACOP (`clinica.facop.com.ec`, `facop.com.ec`, `www.facop.com.ec`).
 
 ## Pendiente de verificar (no probado contra el SRI real)
 
