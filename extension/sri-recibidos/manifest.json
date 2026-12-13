@@ -1,0 +1,26 @@
+{
+  "manifest_version": 3,
+  "name": "FACOP - Descargar comprobantes recibidos del SRI",
+  "version": "0.1.0",
+  "description": "Obtiene las claves de acceso de las facturas recibidas del SRI para el sistema FACOP.",
+  "permissions": ["storage", "tabs", "scripting"],
+  "host_permissions": [
+    "https://srienlinea.sri.gob.ec/*",
+    "https://api.2captcha.com/*",
+    "https://clinica.facop.com.ec/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://clinica.facop.com.ec/*"],
+      "js": ["content-facop.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "FACOP SRI"
+  }
+}
