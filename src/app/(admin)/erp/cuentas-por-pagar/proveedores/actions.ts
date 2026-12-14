@@ -1,0 +1,49 @@
+"use server";
+
+import { createAdminClient } from "@/lib/supabase/admin";
+import { assertWritePermission } from "@/lib/auth-action";
+import { revalidatePath } from "next/cache";
+import { validarDatosBancariosProveedor } from "@/lib/pichincha-pagos-masivos";
+
+const RUTA = "/erp/cuentas-por-pagar";
+
+// Guarda los datos bancarios de un proveedor, identificado por su RUC.
+export async function guardarDatosBancariosProveedor(formData: FormData) {
+  await assertWritePermission(RUTA);
+
+  const datos = {
+    razonSocial: String(formData.get("razon_social") || "").trim(),
+    ruc: String(formData.get("ruc") || "").trim(),
+    nombreBeneficiario: String(formData.get("nombre_beneficiario") || "").trim(),
+    tipoIdentificacion: String(formData.get("tipo_identificacion") || "").trim(),
+    numeroIdentificacion: String(formData.get("numero_identificacion") || "").trim(),
+    banco: String(formData.get("banco") || "").trim(),
+    tipoCuenta: String(formData.get("tipo_cuenta") || "").trim(),
+    numeroCuenta: String(formData.get("numero_cuenta") || "").replace(/[\s-]/g, ""),
+    codigoBanco: String(formData.get("codigo_banco") || "").trim(),
+  };
+
+  const errores = validarDatosBancariosProveedor(datos);
+  if (errores.length) throw new Error(errores.join("; "));
+  if (!datos.razonSocial) throw new Error("Falta la razón social del proveedor");
+
+  const supabase = createAdminClient();
+  const { error } = await supabase.from("suppliers").upsert(
+    {
+      ruc: datos.ruc,
+      razon_social: datos.razonSocial,
+      beneficiary_name: datos.nombreBeneficiario || null,
+      beneficiary_id_type: datos.tipoIdentificacion || null,
+      beneficiary_id: datos.numeroIdentificacion || null,
+      bank_name: datos.banco || null,
+      bank_account_type: datos.tipoCuenta || null,
+      bank_account_number: datos.numeroCuenta || null,
+      bank_code: datos.codigoBanco || null,
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: "ruc" },
+  );
+  if (error) throw new Error(error.message);
+
+  revalidatePath(`${RUTA}/proveedores`);
+}
