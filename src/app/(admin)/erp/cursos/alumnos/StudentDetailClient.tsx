@@ -605,7 +605,7 @@ export default function StudentDetailClient({
                 </div>
               ) : (
                 <div className="border border-lilac-100 rounded-2xl overflow-hidden shadow-2xs">
-                  <table className="w-full text-xs">
+                  <div className="overflow-x-auto"><table className="w-full text-xs">
                     <thead className="bg-lilac-50/50 text-[10px] font-bold text-ink-500 uppercase tracking-wider border-b border-lilac-100">
                       <tr>
                         <th className="text-left px-5 py-3">Curso & Módulo</th>
@@ -662,7 +662,7 @@ export default function StudentDetailClient({
                         );
                       })}
                     </tbody>
-                  </table>
+                  </table></div>
                 </div>
               )}
             </div>
@@ -684,7 +684,7 @@ export default function StudentDetailClient({
                 </div>
               ) : (
                 <div className="border border-lilac-100 rounded-2xl overflow-hidden shadow-2xs">
-                  <table className="w-full text-xs">
+                  <div className="overflow-x-auto"><table className="w-full text-xs">
                     <thead className="bg-lilac-50/50 text-[10px] font-bold text-ink-500 uppercase tracking-wider border-b border-lilac-100">
                       <tr>
                         <th className="text-left px-5 py-3">N° Factura</th>
@@ -743,7 +743,7 @@ export default function StudentDetailClient({
                         );
                       })}
                     </tbody>
-                  </table>
+                  </table></div>
                 </div>
               )}
             </div>

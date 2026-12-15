@@ -113,7 +113,7 @@ export default async function DividendosPage({
             <p className="text-sm text-ink-400">No hay dividendos registrados para {year}.</p>
           </div>
         ) : (
-          <table className="w-full text-sm">
+          <div className="overflow-x-auto"><table className="w-full text-sm">
             <thead className="bg-lilac-50/50 text-xs uppercase text-ink-500">
               <tr>
                 <th className="px-4 py-2.5 text-left">Beneficiario</th>
@@ -161,7 +161,7 @@ export default async function DividendosPage({
                 );
               })}
             </tbody>
-          </table>
+          </table></div>
         )}
       </div>
     </div>

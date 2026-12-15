@@ -426,7 +426,7 @@ export default function AsientoContableModal({
                     })()}
 
                     {/* Tabla de Cuentas: Código, Cuenta, Debe, Haber */}
-                    <table className="w-full text-[11px]">
+                    <div className="overflow-x-auto"><table className="w-full text-[11px]">
                       <thead>
                         <tr className="bg-white border-b border-lilac-100 text-[10px] font-bold uppercase text-ink-400 tracking-wider">
                           <th className="py-1 px-2.5 text-left w-20">Código</th>
@@ -478,7 +478,7 @@ export default function AsientoContableModal({
                           </td>
                         </tr>
                       </tfoot>
-                    </table>
+                    </table></div>
                   </div>
                 );
               })}

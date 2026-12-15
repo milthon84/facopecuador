@@ -47,7 +47,7 @@ export default async function PacientesPage({
         <button className="btn-primary text-xs px-3 py-1.5">Buscar</button>
       </form>
 
-      <div className="card overflow-hidden">
+      <div className="card overflow-x-auto">
         {!patients || patients.length === 0 ? (
           <div className="p-6 text-center text-sm text-ink-600">No hay pacientes.</div>
         ) : (
