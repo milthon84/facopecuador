@@ -237,3 +237,82 @@ export async function replenishCajaChicaAction(data: {
   revalidatePath("/erp/contabilidad");
   return { success: true };
 }
+
+/**
+ * Genera el asiento contable de reposiciones de caja chica que se registraron
+ * antes de que existiera el asiento automático (idempotente: omite las que ya tienen asiento).
+ */
+export async function backfillCajaChicaReposicionesAction() {
+  const user = await assertWritePermission("/erp/caja-chica");
+  const supabase = createAdminClient();
+
+  const { data: egresos } = await supabase
+    .from("bank_transactions")
+    .select("id, account_id, amount, date, reference")
+    .eq("categoria", "Reposición Caja Chica")
+    .eq("type", "egreso")
+    .eq("status", "confirmado");
+  const { data: ingresos } = await supabase
+    .from("bank_transactions")
+    .select("id, account_id, amount, date, reference")
+    .eq("categoria", "Reposición Caja Chica")
+    .eq("type", "ingreso")
+    .eq("status", "confirmado");
+
+  const egresoList = (egresos as any[]) || [];
+  const ingresoList = (ingresos as any[]) || [];
+  if (egresoList.length === 0) return { success: true, count: 0, skipped: 0 };
+
+  const { data: existing } = await supabase
+    .from("journal_entries")
+    .select("reference_id")
+    .in("reference_id", egresoList.map((e) => e.id));
+  const conAsiento = new Set(((existing as any[]) || []).map((e) => e.reference_id));
+
+  const accountIds = Array.from(
+    new Set([...egresoList, ...ingresoList].map((t) => t.account_id).filter(Boolean))
+  );
+  const { data: accounts } = await supabase
+    .from("bank_accounts")
+    .select("id, bank_name, account_number, notes")
+    .in("id", accountIds);
+  const accMap = new Map(((accounts as any[]) || []).map((a) => [a.id, a]));
+
+  let count = 0;
+  let skipped = 0;
+  for (const eg of egresoList) {
+    if (conAsiento.has(eg.id)) continue;
+    const ing = ingresoList.find(
+      (i) =>
+        i.account_id !== eg.account_id &&
+        Number(i.amount) === Number(eg.amount) &&
+        i.date === eg.date &&
+        (i.reference ?? null) === (eg.reference ?? null)
+    );
+    const bank = accMap.get(eg.account_id);
+    const caja = ing ? accMap.get(ing.account_id) : null;
+    if (!bank || !caja) {
+      skipped++;
+      continue;
+    }
+
+    const responsable = parseResponsableCajaChica(caja.notes);
+    await createCajaChicaReposicionJournalEntry({
+      amount: Number(eg.amount),
+      date: eg.date,
+      source_bank_name: bank.bank_name,
+      source_account_number: bank.account_number,
+      caja_name: caja.bank_name,
+      responsable_name: responsable?.nombre || null,
+      reference: eg.reference ?? null,
+      transaction_id: eg.id,
+      user_id: user?.id,
+      user_email: user?.email,
+    });
+    count++;
+  }
+
+  revalidatePath("/erp/caja-chica");
+  revalidatePath("/erp/contabilidad");
+  return { success: true, count, skipped };
+}

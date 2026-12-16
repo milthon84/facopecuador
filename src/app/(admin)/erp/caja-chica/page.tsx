@@ -8,6 +8,7 @@ import SetupCajaChicaModal from "@/components/SetupCajaChicaModal";
 import EditarResponsableCajaModal from "@/components/EditarResponsableCajaModal";
 import { parseResponsableCajaChica } from "@/lib/caja-chica-types";
 import AsientoContableModal, { JournalEntryItem } from "@/components/AsientoContableModal";
+import GenerarAsientosReposicionesButton from "@/components/GenerarAsientosReposicionesButton";
 
 export const dynamic = "force-dynamic";
 
@@ -254,6 +255,7 @@ export default async function CajaChicaPage() {
                 <h3 className="font-semibold text-ink-900 text-sm">Movimientos</h3>
                 <div className="flex items-center gap-3">
                   <span className="text-xs text-ink-400">{txs.length} registros</span>
+                  {canEdit && <GenerarAsientosReposicionesButton />}
                   <Link
                     href="/erp/bancos"
                     className="text-xs text-lilac-600 hover:underline flex items-center gap-1"
