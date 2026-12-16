@@ -1,3 +1,4 @@
+import { ecuadorToday } from "@/lib/ecuador-time";
 import NewAppointmentForm from "./NewAppointmentForm";
 import { hasWritePermission } from "@/lib/auth-action";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -23,7 +24,7 @@ export default async function NewAppointmentPage({
   const m = parts.find((p) => p.type === "month")?.value;
   const d = parts.find((p) => p.type === "day")?.value;
   
-  const todayStr = y && m && d ? `${y}-${m}-${d}` : new Date().toISOString().split("T")[0];
+  const todayStr = y && m && d ? `${y}-${m}-${d}` : ecuadorToday();
   const initialDate = searchParams?.date || todayStr;
 
   const supabase = createAdminClient();

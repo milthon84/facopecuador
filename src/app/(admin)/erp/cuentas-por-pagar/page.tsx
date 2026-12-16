@@ -1,3 +1,4 @@
+import { ecuadorToday } from "@/lib/ecuador-time";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { redirect } from "next/navigation";
 import Link from "next/link";
@@ -121,7 +122,7 @@ export default async function CuentasPorPagarPage({
 
   const totalPendiente = r2(list.reduce((s, e) => s + e.pending, 0));
   const selectedExpense = canEdit && searchParams.pay ? list.find(e => e.id === searchParams.pay) : null;
-  const today = new Date().toISOString().split("T")[0];
+  const today = ecuadorToday();
 
   const CATEGORY_COLORS: Record<string, string> = {
     "Insumos dentales": "bg-lilac-100 text-lilac-700",

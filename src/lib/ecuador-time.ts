@@ -49,3 +49,8 @@ export function ecuadorRangeToUtc(startDate: string, endDate: string): { fromIso
     toExclusiveIso: new Date(endUtcMidnight + DAY_MS + ECUADOR_OFFSET_MS).toISOString(),
   };
 }
+
+/** Fecha de hoy YYYY-MM-DD en hora Ecuador (no en UTC: entre 19:00 y 24:00 Ecuador, UTC ya es el día siguiente). */
+export function ecuadorToday(): string {
+  return ecuadorDateOf(new Date());
+}

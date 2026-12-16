@@ -1,3 +1,4 @@
+import { ecuadorToday } from "@/lib/ecuador-time";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { notFound } from "next/navigation";
 import Link from "next/link";
@@ -305,7 +306,7 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
       try {
         const invDateFallback =
           invoice.issue_date ||
-          (invoice.created_at ? String(invoice.created_at).split("T")[0] : new Date().toISOString().split("T")[0]);
+          (invoice.created_at ? String(invoice.created_at).split("T")[0] : ecuadorToday());
         if (payments && payments.length > 0) {
           const bankIds = Array.from(new Set(payments.map((p: any) => p.bank_account_id).filter(Boolean)));
           const bankNameMap = new Map<string, string>();
@@ -399,7 +400,7 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
     const ivaAmt = Number(invoice.iva_amount || 0);
     const invDate =
       invoice.issue_date ||
-      (invoice.created_at ? invoice.created_at.split("T")[0] : new Date().toISOString().split("T")[0]);
+      (invoice.created_at ? invoice.created_at.split("T")[0] : ecuadorToday());
 
     // Resolver cuentas contables NIIF según origen (Clínica, Cursos, Coworking u Otros)
     const area = (invoice.billing_area || invoice.area || "").toLowerCase();

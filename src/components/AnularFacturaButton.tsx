@@ -1,4 +1,5 @@
 "use client";
+import { ecuadorToday } from "@/lib/ecuador-time";
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
@@ -34,7 +35,7 @@ export default function AnularFacturaButton({
 
   // Calcular fecha límite (día 9 del mes siguiente)
   const getDeadlineInfo = () => {
-    const rawDate = issueDate || new Date().toISOString().split("T")[0];
+    const rawDate = issueDate || ecuadorToday();
     const cleanDate = rawDate.includes("T") ? rawDate.split("T")[0] : rawDate;
     const parts = cleanDate.split("-").map(Number);
     

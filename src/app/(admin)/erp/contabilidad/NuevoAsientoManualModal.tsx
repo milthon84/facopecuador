@@ -1,4 +1,5 @@
 "use client";
+import { ecuadorToday } from "@/lib/ecuador-time";
 
 import { useState, useMemo, useRef, useEffect } from "react";
 import { Plus, PlusCircle, Trash2, Scale, AlertCircle, CheckCircle2, ChevronDown, Search, X, Zap } from "lucide-react";
@@ -47,7 +48,7 @@ export default function NuevoAsientoManualModal({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const todayStr = useMemo(() => new Date().toISOString().split("T")[0], []);
+  const todayStr = useMemo(() => ecuadorToday(), []);
   const [entryDate, setEntryDate] = useState<string>(defaultDate || todayStr);
   const [description, setDescription] = useState<string>("");
   const [reference, setReference] = useState<string>("");

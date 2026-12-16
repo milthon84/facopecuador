@@ -1,3 +1,4 @@
+import { ecuadorToday } from "@/lib/ecuador-time";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { validateDocumento } from "@/lib/validators";
@@ -54,7 +55,7 @@ export default async function NuevoDividendoPage({
   await assertWritePermission("/erp/contabilidad");
   const searchParams = await searchParamsPromise;
   const year = searchParams.year ?? String(new Date().getFullYear());
-  const today = new Date().toISOString().split("T")[0];
+  const today = ecuadorToday();
 
   return (
     <div className="max-w-xl mx-auto">

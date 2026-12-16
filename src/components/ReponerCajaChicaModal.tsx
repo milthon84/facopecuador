@@ -1,4 +1,5 @@
 "use client";
+import { ecuadorToday } from "@/lib/ecuador-time";
 
 import { useState } from "react";
 import { RefreshCw, AlertCircle, Building2, User, FileText, CheckCircle2 } from "lucide-react";
@@ -31,7 +32,7 @@ export default function ReponerCajaChicaModal({
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = ecuadorToday();
   const [bankId, setBankId] = useState(sourceAccounts[0]?.id || "");
   const [amount, setAmount] = useState(deficit > 0 ? deficit.toFixed(2) : "");
   const [date, setDate] = useState(today);

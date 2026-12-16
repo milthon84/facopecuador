@@ -1,3 +1,4 @@
+import { ecuadorToday } from "@/lib/ecuador-time";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { NextResponse } from "next/server";
@@ -87,7 +88,7 @@ export async function GET(req: Request) {
     }
     if (!resultado.contenido) return volver("No hay pagos pendientes para incluir en el archivo.");
 
-    const fecha = new Date().toISOString().slice(0, 10);
+    const fecha = ecuadorToday();
     return new NextResponse(resultado.contenido, {
       headers: {
         "Content-Type": "text/plain; charset=utf-8",

@@ -1,3 +1,4 @@
+import { ecuadorToday } from "@/lib/ecuador-time";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -262,7 +263,7 @@ export default async function ClasesPage({
   const courseId = searchParams.course_id;
   const moduleId = searchParams.module_id;
   const classId = searchParams.class_id;
-  const selectedDate = searchParams.date || new Date().toISOString().split("T")[0];
+  const selectedDate = searchParams.date || ecuadorToday();
   const msgParam = searchParams.msg;
   const statusParam = searchParams.status;
 

@@ -1,3 +1,4 @@
+import { ecuadorToday } from "@/lib/ecuador-time";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { redirect } from "next/navigation";
 import Link from "next/link";
@@ -31,7 +32,7 @@ async function saveAsset(formData: FormData) {
 
 export default async function NuevoActivoPage() {
   await assertWritePermission("/erp/activos");
-  const today = new Date().toISOString().split("T")[0];
+  const today = ecuadorToday();
 
   return (
     <div className="max-w-xl mx-auto">

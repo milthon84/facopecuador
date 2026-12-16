@@ -1,3 +1,4 @@
+import { ecuadorToday } from "@/lib/ecuador-time";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { redirect } from "next/navigation";
 import Link from "next/link";
@@ -149,7 +150,7 @@ export default async function CajaChicaLiquidacionesPage() {
       - txs.filter(t => t.type === "egreso").reduce((s, t) => s + t.amount, 0));
   }
 
-  const today = new Date().toISOString().split("T")[0];
+  const today = ecuadorToday();
   const liquidationCode = `LQD-${today.replace(/-/g, "")}`;
 
   return (

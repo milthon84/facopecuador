@@ -1,4 +1,5 @@
 "use server";
+import { ecuadorToday } from "@/lib/ecuador-time";
 
 import { createAdminClient } from "@/lib/supabase/admin";
 import { assertWritePermission } from "@/lib/auth-action";
@@ -323,7 +324,7 @@ export async function recordExpensePaymentAction(paramsOrFormData: FormData | {
       return { success: false, error: "No se encontró el gasto para registrar el pago." };
     }
 
-    const payDate = payment_date || expense.expense_date || new Date().toISOString().split("T")[0];
+    const payDate = payment_date || expense.expense_date || ecuadorToday();
     await assertMonthOpen(payDate);
 
     // 2. Procesar archivo de comprobante de pago si fue adjuntado

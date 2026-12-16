@@ -1,4 +1,5 @@
 "use client";
+import { ecuadorToday } from "@/lib/ecuador-time";
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
@@ -28,7 +29,7 @@ export default function BloqueosEditor({
   const [deleteTarget, setDeleteTarget] = useState<Exception | null>(null);
 
   const [type, setType] = useState<"block" | "extra">("block");
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(ecuadorToday());
   const [fullDay, setFullDay] = useState(true);
   const [startTime, setStartTime] = useState("09:00");
   const [endTime, setEndTime] = useState("12:00");
@@ -39,7 +40,7 @@ export default function BloqueosEditor({
 
   function handleOpen() {
     setType("block");
-    setDate(new Date().toISOString().slice(0, 10));
+    setDate(ecuadorToday());
     setFullDay(true);
     setStartTime("09:00");
     setEndTime("12:00");

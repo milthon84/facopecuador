@@ -1,3 +1,4 @@
+import { ecuadorToday } from "@/lib/ecuador-time";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { NextResponse } from "next/server";
@@ -79,7 +80,7 @@ export async function GET(req: Request) {
       ip_address: getIpFromRequest(req),
     });
 
-    const today = new Date().toISOString().split("T")[0];
+    const today = ecuadorToday();
     return new NextResponse(buf, {
       status: 200,
       headers: {

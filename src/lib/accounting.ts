@@ -1,3 +1,4 @@
+import { ecuadorToday } from "@/lib/ecuador-time";
 /**
  * Módulo de Contabilidad — Generador de Asientos NIIF
  * Doble partida: suma de débitos siempre = suma de créditos
@@ -1027,7 +1028,7 @@ export async function syncInvoiceJournalEntries(
   const subtotal15 = Number(inv.subtotal_15 || 0);
   const ivaAmount = Number(inv.iva_amount || 0);
   const total = Number(inv.total || 0);
-  const issueDate = inv.issue_date || (inv.created_at ? String(inv.created_at).split("T")[0] : new Date().toISOString().split("T")[0]);
+  const issueDate = inv.issue_date || (inv.created_at ? String(inv.created_at).split("T")[0] : ecuadorToday());
 
   const invNumber = inv.invoice_number || (inv.secuencial ? `001-001-${String(inv.secuencial).padStart(9, "0")}` : null);
 
@@ -1212,7 +1213,7 @@ export async function syncPeriodInvoicesJournalEntries(period: string) {
         await createCreditNoteJournalEntry({
           credit_note_id:     cn.id,
           credit_note_number: cn.credit_note_number,
-          credit_note_date:   cn.issue_date || (cn.created_at ? String(cn.created_at).split("T")[0] : new Date().toISOString().split("T")[0]),
+          credit_note_date:   cn.issue_date || (cn.created_at ? String(cn.created_at).split("T")[0] : ecuadorToday()),
           invoice_id:         cn.invoice_id,
           invoice_number:     cn.num_doc_modificado,
           client_name:        cn.client_name,
