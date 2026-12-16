@@ -42,15 +42,15 @@ export default async function CajaChicaPage() {
   const canEdit = await hasWritePermission("/erp/caja-chica");
 
   const supabase = createAdminClient();
-  const [{ data: allAccounts }, { data: allTx }] = await Promise.all([
+  const [{ data: allAccounts }, { data: balanceRows }] = await Promise.all([
     supabase.from("bank_accounts").select("*").eq("is_active", true).order("bank_name"),
-    supabase
-      .from("bank_transactions")
-      .select("*")
-      .order("date", { ascending: false })
-      .order("created_at", { ascending: false })
-      .limit(200),
+    // Saldo completo por cuenta (todos los movimientos confirmados, igual que en Bancos)
+    supabase.rpc("get_bank_account_balances"),
   ]);
+  const netPorCuenta = new Map<string, number>();
+  ((balanceRows as any[]) || []).forEach((r) =>
+    netPorCuenta.set(r.account_id, Number(r.total_ingresos || 0) - Number(r.total_egresos || 0))
+  );
 
   // Caja Chica: solo cuentas tipo "caja" que NO son Caja General.
   const esCajaGeneral = (a: any) =>
@@ -60,6 +60,15 @@ export default async function CajaChicaPage() {
   const cajaAccounts = ((allAccounts as BankAccount[]) || []).filter(
     (a) => a.account_type === "caja" && !esCajaGeneral(a)
   );
+
+  // Movimientos solo de las cajas chicas (antes se leían los últimos 200 de todas las cuentas)
+  const { data: allTx } = await supabase
+    .from("bank_transactions")
+    .select("*")
+    .in("account_id", cajaAccounts.map((c) => c.id).concat(["00000000-0000-0000-0000-000000000000"]))
+    .order("date", { ascending: false })
+    .order("created_at", { ascending: false })
+    .limit(1000);
 
   // Las reposiciones de caja chica SOLO pueden ser por transferencia desde cuentas bancarias de Niagas (NO desde caja general)
   const bankAccounts = ((allAccounts as BankAccount[]) || []).filter(
@@ -133,6 +142,9 @@ export default async function CajaChicaPage() {
   });
 
   function calcBalance(account: BankAccount): number {
+    if (netPorCuenta.has(account.id)) {
+      return r2(account.initial_balance + (netPorCuenta.get(account.id) ?? 0));
+    }
     const txs = (txMap.get(account.id) || []).filter((t) => t.status === "confirmado");
     return r2(
       account.initial_balance +
