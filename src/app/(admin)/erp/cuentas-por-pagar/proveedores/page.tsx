@@ -3,6 +3,7 @@ import Link from "next/link";
 import { ArrowLeft, CheckCircle2, AlertCircle } from "lucide-react";
 import { assertPermission, hasWritePermission } from "@/lib/auth-action";
 import { guardarDatosBancariosProveedor } from "./actions";
+import { BANCOS_PAGO_PICHINCHA } from "@/lib/bancos-pago-pichincha";
 
 export const dynamic = "force-dynamic";
 
@@ -86,9 +87,6 @@ export default async function ProveedoresBancosPage() {
                 <label className="text-xs text-ink-700">Número de identificación
                   <input name="numero_identificacion" defaultValue={f.beneficiary_id ?? f.ruc} className={INPUT} disabled={!canEdit} />
                 </label>
-                <label className="text-xs text-ink-700">Banco
-                  <input name="banco" defaultValue={f.bank_name ?? ""} placeholder="Ej: Banco Pichincha" className={INPUT} disabled={!canEdit} />
-                </label>
                 <label className="text-xs text-ink-700">Tipo de cuenta
                   <select name="tipo_cuenta" defaultValue={f.bank_account_type ?? ""} className={INPUT} disabled={!canEdit}>
                     <option value="">Sin cuenta</option><option value="AHO">Ahorros</option><option value="CTE">Corriente</option>
@@ -97,8 +95,11 @@ export default async function ProveedoresBancosPage() {
                 <label className="text-xs text-ink-700">Número de cuenta
                   <input name="numero_cuenta" defaultValue={f.bank_account_number ?? ""} className={INPUT} disabled={!canEdit} />
                 </label>
-                <label className="text-xs text-ink-700">Código de banco (Anexo 2)
-                  <input name="codigo_banco" defaultValue={f.bank_code ?? ""} placeholder="Vacío si es Pichincha" className={INPUT} disabled={!canEdit} />
+                <label className="text-xs text-ink-700">Banco
+                  <select name="codigo_banco" defaultValue={f.bank_code ?? ""} className={INPUT} disabled={!canEdit}>
+                    <option value="">Sin banco</option>
+                    {BANCOS_PAGO_PICHINCHA.map((b) => <option key={b.codigo} value={b.codigo}>{b.codigo} – {b.nombre}</option>)}
+                  </select>
                 </label>
                 {canEdit && (
                   <div className="flex items-end">

@@ -4,6 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { assertWritePermission } from "@/lib/auth-action";
 import { revalidatePath } from "next/cache";
 import { validarDatosBancariosProveedor } from "@/lib/pichincha-pagos-masivos";
+import { nombreBancoPago } from "@/lib/bancos-pago-pichincha";
 
 const RUTA = "/erp/cuentas-por-pagar";
 
@@ -17,7 +18,6 @@ export async function guardarDatosBancariosProveedor(formData: FormData) {
     nombreBeneficiario: String(formData.get("nombre_beneficiario") || "").trim(),
     tipoIdentificacion: String(formData.get("tipo_identificacion") || "").trim(),
     numeroIdentificacion: String(formData.get("numero_identificacion") || "").trim(),
-    banco: String(formData.get("banco") || "").trim(),
     tipoCuenta: String(formData.get("tipo_cuenta") || "").trim(),
     numeroCuenta: String(formData.get("numero_cuenta") || "").replace(/[\s-]/g, ""),
     codigoBanco: String(formData.get("codigo_banco") || "").trim(),
@@ -35,7 +35,7 @@ export async function guardarDatosBancariosProveedor(formData: FormData) {
       beneficiary_name: datos.nombreBeneficiario || null,
       beneficiary_id_type: datos.tipoIdentificacion || null,
       beneficiary_id: datos.numeroIdentificacion || null,
-      bank_name: datos.banco || null,
+      bank_name: nombreBancoPago(datos.codigoBanco),
       bank_account_type: datos.tipoCuenta || null,
       bank_account_number: datos.numeroCuenta || null,
       bank_code: datos.codigoBanco || null,

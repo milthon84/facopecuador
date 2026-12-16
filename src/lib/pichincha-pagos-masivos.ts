@@ -1,3 +1,5 @@
+import { nombreBancoPago } from "./bancos-pago-pichincha";
+
 // Generador del archivo de órdenes de pago masivas para Cash Management Banco Pichincha.
 // Formato según el instructivo público de Pichincha: texto delimitado por tabulaciones,
 // sin encabezado. Los valores de la lista CONFIRMADA se validan aquí; las columnas no
@@ -108,7 +110,6 @@ export type DatosBancariosProveedor = {
   nombreBeneficiario: string;
   tipoIdentificacion: string;
   numeroIdentificacion: string;
-  banco: string;
   tipoCuenta: string;
   numeroCuenta: string;
   codigoBanco: string;
@@ -124,6 +125,7 @@ export function validarDatosBancariosProveedor(d: DatosBancariosProveedor): stri
   if (d.tipoCuenta && !["AHO", "CTE"].includes(d.tipoCuenta)) errores.push("tipo de cuenta inválido");
   if (d.numeroCuenta && !/^\d+$/.test(d.numeroCuenta)) errores.push("el número de cuenta debe ser solo dígitos");
   if (d.tipoCuenta && !d.numeroCuenta) errores.push("falta el número de cuenta");
+  if ((d.tipoCuenta || d.numeroCuenta) && !nombreBancoPago(d.codigoBanco)) errores.push("seleccione el banco de la lista");
   if (!d.tipoCuenta && d.numeroCuenta) errores.push("falta el tipo de cuenta");
   return errores;
 }
