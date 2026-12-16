@@ -122,10 +122,9 @@ export function validarDatosBancariosProveedor(d: DatosBancariosProveedor): stri
   if (!limpiarTexto(d.nombreBeneficiario)) errores.push("falta el nombre del beneficiario");
   if (!["C", "R", "P"].includes(d.tipoIdentificacion)) errores.push("tipo de identificación inválido");
   if (!d.numeroIdentificacion.trim()) errores.push("falta el número de identificación");
-  if (d.tipoCuenta && !["AHO", "CTE"].includes(d.tipoCuenta)) errores.push("tipo de cuenta inválido");
-  if (d.numeroCuenta && !/^\d+$/.test(d.numeroCuenta)) errores.push("el número de cuenta debe ser solo dígitos");
-  if (d.tipoCuenta && !d.numeroCuenta) errores.push("falta el número de cuenta");
-  if ((d.tipoCuenta || d.numeroCuenta) && !nombreBancoPago(d.codigoBanco)) errores.push("seleccione el banco de la lista");
-  if (!d.tipoCuenta && d.numeroCuenta) errores.push("falta el tipo de cuenta");
+  if (!["AHO", "CTE"].includes(d.tipoCuenta)) errores.push("falta el tipo de cuenta (ahorros o corriente)");
+  if (!d.numeroCuenta) errores.push("falta el número de cuenta");
+  else if (!/^\d+$/.test(d.numeroCuenta)) errores.push("el número de cuenta debe ser solo dígitos");
+  if (!nombreBancoPago(d.codigoBanco)) errores.push("falta el banco (selecciónalo de la lista)");
   return errores;
 }
