@@ -15,7 +15,8 @@ export type FilaPagoMasivo = {
   tipoIdentificacion: TipoIdentificacionPago;
   numeroIdentificacion: string;
   nombreBeneficiario: string;
-  codigoBanco: string;                 // código del Anexo 2 de Pichincha; vacío = Banco Pichincha
+  codigoBanco: string;                 // código del Anexo 2 de Pichincha, ej. 0010
+  referencia: string;                  // detalle del pago (columna REFERENCIA)
 };
 
 export type ErrorFilaPagoMasivo = { fila: number; mensaje: string };
@@ -81,14 +82,18 @@ export function construirArchivoPagoMasivo(filas: FilaPagoMasivo[]): ResultadoAr
       return;
     }
     total += f.monto;
+    // Orden de 12 columnas: PA, CONTRAPARTIDA, MONEDA, VALOR, FORMA DE PAGO, TIPO CTA,
+    // NUMERO CTA, REFERENCIA, TIPO ID, NUMERO ID, NOMBRE BENEFICIARIO, CODIGO BANCO.
+    // Verificado contra el error del banco ("MONEDA DEBE ESTAR EN (USD): [CTA]").
     lineas.push([
       TIPO_OPERACION,
+      String(i + 1),                         // CONTRAPARTIDA: secuencial del archivo
       MONEDA,
-      FORMA_PAGO,
-      String(i + 1),                         // CONTRAPARTIDA: correlativo (TODO confirmar formato)
       montoEnCentavos(f.monto),
+      FORMA_PAGO,
       f.tipoCuenta,
       f.numeroCuenta,
+      limpiarTexto(f.referencia || "PAGO PROVEEDOR"),
       f.tipoIdentificacion,
       f.numeroIdentificacion.trim(),
       limpiarTexto(f.nombreBeneficiario),

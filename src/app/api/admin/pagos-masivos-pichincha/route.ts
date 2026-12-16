@@ -24,7 +24,7 @@ export async function GET(req: Request) {
     const supabase = createAdminClient();
     const { data: expenses, error } = await supabase
       .from("expenses")
-      .select("id, supplier_ruc, supplier_name, total, status")
+      .select("id, supplier_ruc, supplier_name, total, status, document_number")
       .in("id", ids);
     if (error) throw error;
 
@@ -58,6 +58,7 @@ export async function GET(req: Request) {
       }
       filas.push({
         monto: saldo,
+        referencia: e.document_number ? `FAC ${e.document_number}` : "PAGO PROVEEDOR",
         tipoCuenta: s.bank_account_type as "AHO" | "CTE",
         numeroCuenta: s.bank_account_number,
         tipoIdentificacion: s.beneficiary_id_type as "C" | "R" | "P",
