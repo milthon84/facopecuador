@@ -85,13 +85,17 @@ describe("validarDatosBancariosProveedor", () => {
     expect(validarDatosBancariosProveedor(DATOS_OK)).toEqual([]);
   });
   it("exige un banco de la lista cuando hay cuenta", () => {
-    expect(validarDatosBancariosProveedor({ ...DATOS_OK, codigoBanco: "9999" })).toEqual(["seleccione el banco de la lista"]);
+    expect(validarDatosBancariosProveedor({ ...DATOS_OK, codigoBanco: "9999" })).toEqual(["falta el banco (selecciónalo de la lista)"]);
   });
   it("acepta cédula de 10 dígitos como clave del proveedor", () => {
     expect(validarDatosBancariosProveedor({ ...DATOS_OK, ruc: "1712345678" })).toEqual([]);
   });
-  it("permite dejar la cuenta vacía (proveedor sin datos aún)", () => {
-    expect(validarDatosBancariosProveedor({ ...DATOS_OK, tipoCuenta: "", numeroCuenta: "" })).toEqual([]);
+  it("exige todos los campos de la cuenta", () => {
+    expect(validarDatosBancariosProveedor({ ...DATOS_OK, tipoCuenta: "", numeroCuenta: "", codigoBanco: "" })).toEqual([
+      "falta el tipo de cuenta (ahorros o corriente)",
+      "falta el número de cuenta",
+      "falta el banco (selecciónalo de la lista)",
+    ]);
   });
   it("marca cuenta a medias y formato incorrecto", () => {
     expect(validarDatosBancariosProveedor({ ...DATOS_OK, numeroCuenta: "" })).toEqual(["falta el número de cuenta"]);
