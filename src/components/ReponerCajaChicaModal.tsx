@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { RefreshCw, AlertCircle, Building2, User, FileText, CheckCircle2 } from "lucide-react";
 import StandardModal from "@/components/StandardModal";
 import { replenishCajaChicaAction } from "@/app/(admin)/erp/caja-chica/actions";
@@ -28,7 +27,6 @@ export default function ReponerCajaChicaModal({
   sourceAccounts,
   responsable,
 }: Props) {
-  const router = useRouter();
   const [isOpen, setIsOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -74,7 +72,8 @@ export default function ReponerCajaChicaModal({
       });
 
       setIsOpen(false);
-      router.refresh();
+      // Recarga completa: asegura que el nuevo movimiento y su asiento aparezcan de inmediato
+      window.location.reload();
     } catch (err: any) {
       setErrorMsg(err.message || "Error al realizar la reposición.");
     } finally {
