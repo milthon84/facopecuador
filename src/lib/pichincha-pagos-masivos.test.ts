@@ -9,6 +9,7 @@ const FILA_VALIDA: FilaPagoMasivo = {
   numeroIdentificacion: "1790012345001",
   nombreBeneficiario: "Proveedor Ñandú S.A.",
   codigoBanco: "",
+  referencia: "FAC 001-001-000000123",
 };
 
 describe("montoEnCentavos", () => {
@@ -25,8 +26,8 @@ describe("construirArchivoPagoMasivo", () => {
     expect(r.errores).toEqual([]);
     const campos = r.contenido.replace(/\r\n$/, "").split("\t");
     expect(campos).toEqual([
-      "PA", "USD", "CTA", "1", "12390", "AHO", "2100012345", "R",
-      "1790012345001", "PROVEEDOR NANDU S.A.", "",
+      "PA", "1", "USD", "12390", "CTA", "AHO", "2100012345",
+      "FAC 001-001-000000123", "R", "1790012345001", "PROVEEDOR NANDU S.A.", "",
     ]);
     expect(r.total).toBe(123.9);
   });
@@ -59,7 +60,7 @@ describe("construirArchivoPagoMasivo", () => {
     const r = construirArchivoPagoMasivo([{ ...FILA_VALIDA, nombreBeneficiario: "Juan\tPérez\nLópez" }]);
     const lineas = r.contenido.split("\r\n").filter(Boolean);
     expect(lineas).toHaveLength(1);
-    expect(lineas[0].split("\t")[9]).toBe("JUAN PEREZ LOPEZ");
+    expect(lineas[0].split("\t")[10]).toBe("JUAN PEREZ LOPEZ");
   });
 
   it("devuelve archivo vacío sin errores cuando no hay filas", () => {
