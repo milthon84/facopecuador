@@ -16,9 +16,13 @@ export default function GenerarAsientosReposicionesButton() {
     setMessage(null);
     try {
       const res = await backfillCajaChicaReposicionesAction();
-      setMessage(
-        `${res.count} asiento(s) generado(s)` + (res.skipped ? `, ${res.skipped} omitido(s) por falta de datos` : "")
-      );
+      const partes = [
+        `${res.count} asiento(s) generado(s)`,
+        `${res.yaTenian} ya tenían asiento`,
+      ];
+      if (res.sinEgreso) partes.push(`${res.sinEgreso} sin egreso bancario encontrado`);
+      if (res.sinCuenta) partes.push(`${res.sinCuenta} sin cuenta`);
+      setMessage(`De ${res.total} reposiciones: ${partes.join(", ")}`);
       router.refresh();
     } catch (err: any) {
       setMessage(err.message || "Error al generar asientos");
