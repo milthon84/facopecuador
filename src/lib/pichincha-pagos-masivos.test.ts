@@ -75,15 +75,17 @@ const DATOS_OK = {
   nombreBeneficiario: "Proveedor SA",
   tipoIdentificacion: "R",
   numeroIdentificacion: "1790012345001",
-  banco: "Banco Pichincha",
   tipoCuenta: "AHO",
   numeroCuenta: "2100012345",
-  codigoBanco: "",
+  codigoBanco: "0010",
 };
 
 describe("validarDatosBancariosProveedor", () => {
   it("acepta datos completos", () => {
     expect(validarDatosBancariosProveedor(DATOS_OK)).toEqual([]);
+  });
+  it("exige un banco de la lista cuando hay cuenta", () => {
+    expect(validarDatosBancariosProveedor({ ...DATOS_OK, codigoBanco: "9999" })).toEqual(["seleccione el banco de la lista"]);
   });
   it("permite dejar la cuenta vacía (proveedor sin datos aún)", () => {
     expect(validarDatosBancariosProveedor({ ...DATOS_OK, tipoCuenta: "", numeroCuenta: "" })).toEqual([]);
