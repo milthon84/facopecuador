@@ -9,6 +9,7 @@ import {
   formatResponsableNotes,
 } from "@/lib/caja-chica-types";
 import { assertMonthOpen, createCajaChicaReposicionJournalEntry } from "@/lib/accounting";
+import { emparejarReposiciones } from "@/lib/caja-chica-reposicion";
 
 export async function setupCajaChicaAction(data: {
   bank_name: string;
@@ -199,7 +200,7 @@ export async function replenishCajaChicaAction(data: {
 
   // 4. Registrar ingreso en la Caja Chica
   const sourceLabel = `${sourceAcc.bank_name}${sourceAcc.account_number ? ` · ${sourceAcc.account_number}` : ""}`;
-  const { error: err2 } = await supabase.from("bank_transactions").insert({
+  const { data: txIngreso, error: err2 } = await supabase.from("bank_transactions").insert({
     account_id: caja_id,
     type: "ingreso",
     amount,
@@ -210,7 +211,7 @@ export async function replenishCajaChicaAction(data: {
     status: "confirmado",
     origin: "automatico",
     categoria: "Reposición Caja Chica",
-  });
+  }).select("id").single();
   if (err2) throw new Error(err2.message || "Error al registrar reposición en caja chica.");
 
   // 5. Asiento contable: Dr. Caja Chica (1.1.01.02) / Cr. Bancos (1.1.01.03)
@@ -223,7 +224,8 @@ export async function replenishCajaChicaAction(data: {
       caja_name: cajaAcc?.bank_name || "Caja Chica",
       responsable_name: responsable?.nombre || null,
       reference: reference?.trim() || null,
-      transaction_id: txEgreso?.id ?? null,
+      // Se vincula al movimiento que aparece en la caja chica (el ingreso)
+      transaction_id: txIngreso?.id ?? null,
       user_id: user?.id,
       user_email: user?.email,
     });
@@ -240,72 +242,75 @@ export async function replenishCajaChicaAction(data: {
 
 /**
  * Genera el asiento contable de reposiciones de caja chica que se registraron
- * antes de que existiera el asiento automático (idempotente: omite las que ya tienen asiento).
+ * antes de que existiera el asiento automático. Idempotente: omite las que ya tienen asiento
+ * (vinculado al ingreso de caja o al egreso bancario).
  */
 export async function backfillCajaChicaReposicionesAction() {
   const user = await assertWritePermission("/erp/caja-chica");
   const supabase = createAdminClient();
 
-  const { data: egresos } = await supabase
-    .from("bank_transactions")
-    .select("id, account_id, amount, date, reference")
-    .eq("categoria", "Reposición Caja Chica")
-    .eq("type", "egreso")
-    .eq("status", "confirmado");
+  const cols = "id, account_id, type, amount, date, reference";
   const { data: ingresos } = await supabase
     .from("bank_transactions")
-    .select("id, account_id, amount, date, reference")
+    .select(cols)
     .eq("categoria", "Reposición Caja Chica")
-    .eq("type", "ingreso")
-    .eq("status", "confirmado");
+    .eq("type", "ingreso");
+  const { data: egresos } = await supabase
+    .from("bank_transactions")
+    .select(cols)
+    .eq("categoria", "Reposición Caja Chica")
+    .eq("type", "egreso");
 
-  const egresoList = (egresos as any[]) || [];
   const ingresoList = (ingresos as any[]) || [];
-  if (egresoList.length === 0) return { success: true, count: 0, skipped: 0 };
+  const egresoList = (egresos as any[]) || [];
+  if (ingresoList.length === 0) {
+    return { success: true, count: 0, yaTenian: 0, sinEgreso: 0, sinCuenta: 0, total: 0 };
+  }
 
+  const refIds = [...ingresoList.map((t) => t.id), ...egresoList.map((t) => t.id)];
   const { data: existing } = await supabase
     .from("journal_entries")
     .select("reference_id")
-    .in("reference_id", egresoList.map((e) => e.id));
+    .in("reference_id", refIds);
   const conAsiento = new Set(((existing as any[]) || []).map((e) => e.reference_id));
 
-  const accountIds = Array.from(
-    new Set([...egresoList, ...ingresoList].map((t) => t.account_id).filter(Boolean))
-  );
+  const accountIds = Array.from(new Set([...ingresoList, ...egresoList].map((t) => t.account_id)));
   const { data: accounts } = await supabase
     .from("bank_accounts")
     .select("id, bank_name, account_number, notes")
     .in("id", accountIds);
   const accMap = new Map(((accounts as any[]) || []).map((a) => [a.id, a]));
 
+  const pares = emparejarReposiciones(ingresoList, egresoList);
   let count = 0;
-  let skipped = 0;
-  for (const eg of egresoList) {
-    if (conAsiento.has(eg.id)) continue;
-    const ing = ingresoList.find(
-      (i) =>
-        i.account_id !== eg.account_id &&
-        Number(i.amount) === Number(eg.amount) &&
-        i.date === eg.date &&
-        (i.reference ?? null) === (eg.reference ?? null)
-    );
-    const bank = accMap.get(eg.account_id);
-    const caja = ing ? accMap.get(ing.account_id) : null;
-    if (!bank || !caja) {
-      skipped++;
+  let yaTenian = 0;
+  let sinEgreso = 0;
+  let sinCuenta = 0;
+  for (const { ingreso, egreso } of pares) {
+    if (conAsiento.has(ingreso.id) || (egreso && conAsiento.has(egreso.id))) {
+      yaTenian++;
       continue;
     }
-
+    if (!egreso) {
+      sinEgreso++;
+      continue;
+    }
+    const bank = accMap.get(egreso.account_id);
+    const caja = accMap.get(ingreso.account_id);
+    if (!bank || !caja) {
+      sinCuenta++;
+      continue;
+    }
     const responsable = parseResponsableCajaChica(caja.notes);
     await createCajaChicaReposicionJournalEntry({
-      amount: Number(eg.amount),
-      date: eg.date,
+      amount: Number(ingreso.amount),
+      date: ingreso.date,
       source_bank_name: bank.bank_name,
       source_account_number: bank.account_number,
       caja_name: caja.bank_name,
       responsable_name: responsable?.nombre || null,
-      reference: eg.reference ?? null,
-      transaction_id: eg.id,
+      reference: ingreso.reference ?? null,
+      transaction_id: ingreso.id,
       user_id: user?.id,
       user_email: user?.email,
     });
@@ -314,5 +319,5 @@ export async function backfillCajaChicaReposicionesAction() {
 
   revalidatePath("/erp/caja-chica");
   revalidatePath("/erp/contabilidad");
-  return { success: true, count, skipped };
+  return { success: true, count, yaTenian, sinEgreso, sinCuenta, total: pares.length };
 }

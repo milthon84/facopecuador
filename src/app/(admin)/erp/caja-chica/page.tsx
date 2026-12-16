@@ -7,6 +7,7 @@ import ReponerCajaChicaModal from "@/components/ReponerCajaChicaModal";
 import SetupCajaChicaModal from "@/components/SetupCajaChicaModal";
 import EditarResponsableCajaModal from "@/components/EditarResponsableCajaModal";
 import { parseResponsableCajaChica } from "@/lib/caja-chica-types";
+import { emparejarReposiciones } from "@/lib/caja-chica-reposicion";
 import AsientoContableModal, { JournalEntryItem } from "@/components/AsientoContableModal";
 import GenerarAsientosReposicionesButton from "@/components/GenerarAsientosReposicionesButton";
 
@@ -66,6 +67,21 @@ export default async function CajaChicaPage() {
   );
   const sourceAccounts = bankAccounts;
 
+  // Reposiciones: el ingreso en caja se vincula a su egreso bancario, para mostrar también
+  // asientos generados sobre cualquiera de los dos movimientos.
+  const { data: egresosRepo } = await supabase
+    .from("bank_transactions")
+    .select("id, account_id, type, amount, date, reference")
+    .eq("categoria", "Reposición Caja Chica")
+    .eq("type", "egreso");
+  const ingresosRepo = ((allTx as BankTx[]) || []).filter(
+    (tx) => tx.type === "ingreso" && (tx as any).categoria === "Reposición Caja Chica"
+  );
+  const egresoIdPorIngreso = new Map<string, string>();
+  emparejarReposiciones(ingresosRepo as any[], (egresosRepo as any[]) || []).forEach((p) => {
+    if (p.egreso) egresoIdPorIngreso.set(p.ingreso.id, p.egreso.id);
+  });
+
   // Asientos contables vinculados a los movimientos (reposiciones, gastos pagados con caja chica)
   const entriesByRefId: Record<string, JournalEntryItem[]> = {};
   const refIds = Array.from(
@@ -75,6 +91,8 @@ export default async function CajaChicaPage() {
         .filter((id): id is string => Boolean(id))
     )
   );
+  // Incluir egresos de reposición (vinculados al ingreso de caja)
+  (egresosRepo || []).forEach((e: any) => refIds.push(e.id));
   if (refIds.length > 0) {
     const { data: jEntries } = await supabase
       .from("journal_entries")
@@ -283,6 +301,7 @@ export default async function CajaChicaPage() {
                         const linkedEntries =
                           entriesByRefId[tx.id] ||
                           (tx.expense_id ? entriesByRefId[tx.expense_id] : null) ||
+                          (egresoIdPorIngreso.get(tx.id) ? entriesByRefId[egresoIdPorIngreso.get(tx.id)!] : null) ||
                           [];
                         const primaryEntry = linkedEntries[0];
                         return (
