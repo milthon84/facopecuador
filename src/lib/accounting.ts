@@ -1283,6 +1283,58 @@ export async function createCajaGeneralDepositJournalEntry(params: {
   });
 }
 
+/**
+ * Asiento por reposición de Caja Chica por transferencia bancaria:
+ *   Dr. Caja Chica                          (1.1.01.02)  (monto)
+ *   Cr. Bancos Cuentas Corrientes y Ahorros (1.1.01.03)  (monto)
+ */
+export async function createCajaChicaReposicionJournalEntry(params: {
+  amount: number;
+  date: string;
+  source_bank_name: string;
+  source_account_number?: string | null;
+  caja_name: string;
+  responsable_name?: string | null;
+  reference?: string | null;
+  transaction_id?: string | null;
+  user_id?: string | null;
+  user_email?: string | null;
+}): Promise<string> {
+  await assertMonthOpen(params.date);
+
+  const bankDesc = `${params.source_bank_name}${params.source_account_number ? ` · ${params.source_account_number}` : ""}`;
+  const refText = params.reference?.trim() ? ` [Ref: ${params.reference.trim()}]` : "";
+  const respText = params.responsable_name ? ` a favor de ${params.responsable_name}` : "";
+  const description = `Reposición de ${params.caja_name}${respText} desde ${bankDesc}${refText}`;
+
+  const lines: JournalLine[] = [
+    {
+      account_code: "1.1.01.02",
+      account_name: "Caja Chica",
+      debit: r2(params.amount),
+      credit: 0,
+      description: `Reposición de ${params.caja_name}${respText}${refText}`,
+    },
+    {
+      account_code: "1.1.01.03",
+      account_name: "Bancos Cuentas Corrientes y Ahorros",
+      debit: 0,
+      credit: r2(params.amount),
+      description: `Transferencia desde ${bankDesc}${refText}`,
+    },
+  ];
+
+  return await insertJournalEntry({
+    entry_date: params.date,
+    description,
+    reference_type: "manual",
+    reference_id: params.transaction_id ?? null,
+    lines,
+    user_id: params.user_id,
+    user_email: params.user_email,
+  });
+}
+
 // ── Mapeo: categoría de activo → cuentas contables ────────────────────────
 const ASSET_ACCOUNTS: Record<string, { asset: string; assetName: string; dep: string; depName: string; depExp: string; depExpName: string }> = {
   "Equipos odontológicos":      { asset: "1.2.01.01", assetName: "Equipos Médicos y Odontológicos", dep: "1.2.02.01", depName: "Deprec. Acum. Equipos Médicos", depExp: "5.2.08.01", depExpName: "Depreciación Equipos Médicos y Odontológicos" },

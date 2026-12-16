@@ -8,6 +8,7 @@ import {
   parseResponsableCajaChica,
   formatResponsableNotes,
 } from "@/lib/caja-chica-types";
+import { assertMonthOpen, createCajaChicaReposicionJournalEntry } from "@/lib/accounting";
 
 export async function setupCajaChicaAction(data: {
   bank_name: string;
@@ -138,12 +139,15 @@ export async function replenishCajaChicaAction(data: {
   date: string;
   reference?: string | null;
 }) {
-  await assertWritePermission("/erp/caja-chica");
+  const user = await assertWritePermission("/erp/caja-chica");
 
   const { caja_id, bank_id, amount, date, reference } = data;
   if (!caja_id || !bank_id || amount <= 0) {
     throw new Error("Cuenta de origen bancaria y un monto válido son requeridos.");
   }
+
+  // Validar el período antes de escribir nada, para no dejar movimientos sin asiento
+  await assertMonthOpen(date);
 
   const supabase = createAdminClient();
 
@@ -179,7 +183,7 @@ export async function replenishCajaChicaAction(data: {
     : refText;
 
   // 3. Registrar egreso en la cuenta bancaria de Niagas
-  const { error: err1 } = await supabase.from("bank_transactions").insert({
+  const { data: txEgreso, error: err1 } = await supabase.from("bank_transactions").insert({
     account_id: bank_id,
     type: "egreso",
     amount,
@@ -190,7 +194,7 @@ export async function replenishCajaChicaAction(data: {
     status: "confirmado",
     origin: "automatico",
     categoria: "Reposición Caja Chica",
-  });
+  }).select("id").single();
   if (err1) throw new Error(err1.message || "Error al debitar de la cuenta bancaria de Niagas.");
 
   // 4. Registrar ingreso en la Caja Chica
@@ -209,7 +213,27 @@ export async function replenishCajaChicaAction(data: {
   });
   if (err2) throw new Error(err2.message || "Error al registrar reposición en caja chica.");
 
+  // 5. Asiento contable: Dr. Caja Chica (1.1.01.02) / Cr. Bancos (1.1.01.03)
+  try {
+    await createCajaChicaReposicionJournalEntry({
+      amount,
+      date,
+      source_bank_name: sourceAcc.bank_name,
+      source_account_number: sourceAcc.account_number,
+      caja_name: cajaAcc?.bank_name || "Caja Chica",
+      responsable_name: responsable?.nombre || null,
+      reference: reference?.trim() || null,
+      transaction_id: txEgreso?.id ?? null,
+      user_id: user?.id,
+      user_email: user?.email,
+    });
+  } catch (accErr: any) {
+    console.error("Error al generar asiento contable de reposición de caja chica:", accErr);
+    throw new Error(`Se registró el movimiento bancario pero ocurrió un error en el asiento contable: ${accErr?.message}`);
+  }
+
   revalidatePath("/erp/caja-chica");
   revalidatePath("/erp/bancos");
+  revalidatePath("/erp/contabilidad");
   return { success: true };
 }

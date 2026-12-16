@@ -7,6 +7,7 @@ import ReponerCajaChicaModal from "@/components/ReponerCajaChicaModal";
 import SetupCajaChicaModal from "@/components/SetupCajaChicaModal";
 import EditarResponsableCajaModal from "@/components/EditarResponsableCajaModal";
 import { parseResponsableCajaChica } from "@/lib/caja-chica-types";
+import AsientoContableModal, { JournalEntryItem } from "@/components/AsientoContableModal";
 
 export const dynamic = "force-dynamic";
 
@@ -31,6 +32,7 @@ type BankTx = {
   description: string;
   reference: string | null;
   status: string;
+  expense_id?: string | null;
 };
 
 export default async function CajaChicaPage() {
@@ -62,6 +64,48 @@ export default async function CajaChicaPage() {
     (a) => a.account_type !== "caja"
   );
   const sourceAccounts = bankAccounts;
+
+  // Asientos contables vinculados a los movimientos (reposiciones, gastos pagados con caja chica)
+  const entriesByRefId: Record<string, JournalEntryItem[]> = {};
+  const refIds = Array.from(
+    new Set(
+      ((allTx as BankTx[]) || [])
+        .flatMap((tx) => [tx.id, tx.expense_id])
+        .filter((id): id is string => Boolean(id))
+    )
+  );
+  if (refIds.length > 0) {
+    const { data: jEntries } = await supabase
+      .from("journal_entries")
+      .select(`
+        id,
+        entry_number,
+        entry_code,
+        entry_date,
+        description,
+        reference_type,
+        reference_id,
+        status,
+        created_at,
+        journal_lines (
+          id,
+          account_code,
+          account_name,
+          debit,
+          credit,
+          description
+        )
+      `)
+      .in("reference_id", refIds)
+      .eq("status", "posted");
+    ((jEntries as unknown as JournalEntryItem[]) || []).forEach((e) => {
+      const refId = (e as any).reference_id as string | null;
+      if (refId) {
+        if (!entriesByRefId[refId]) entriesByRefId[refId] = [];
+        entriesByRefId[refId].push(e);
+      }
+    });
+  }
 
   const txMap = new Map<string, BankTx[]>();
   ((allTx as BankTx[]) || []).forEach((tx) => {
@@ -228,11 +272,18 @@ export default async function CajaChicaPage() {
                         <th className="px-4 py-2.5 text-left">Fecha</th>
                         <th className="px-4 py-2.5 text-left">Descripción</th>
                         <th className="px-4 py-2.5 text-left">Ref.</th>
+                        <th className="px-4 py-2.5 text-center">Asiento Contable</th>
                         <th className="px-4 py-2.5 text-right">Monto</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-lilac-50">
-                      {txs.map((tx) => (
+                      {txs.map((tx) => {
+                        const linkedEntries =
+                          entriesByRefId[tx.id] ||
+                          (tx.expense_id ? entriesByRefId[tx.expense_id] : null) ||
+                          [];
+                        const primaryEntry = linkedEntries[0];
+                        return (
                         <tr key={tx.id} className="hover:bg-lilac-50/20">
                           <td className="px-4 py-2.5 text-xs text-ink-500 whitespace-nowrap">
                             {new Date(tx.date + "T12:00:00").toLocaleDateString("es-EC")}
@@ -240,6 +291,19 @@ export default async function CajaChicaPage() {
                           <td className="px-4 py-2.5 text-ink-800 text-sm">{tx.description}</td>
                           <td className="px-4 py-2.5 text-xs text-ink-400 font-mono">
                             {tx.reference ?? "—"}
+                          </td>
+                          <td className="px-4 py-2.5 text-center">
+                            {linkedEntries.length > 0 ? (
+                              <div className="inline-flex justify-center">
+                                <AsientoContableModal
+                                  entries={linkedEntries}
+                                  buttonVariant="table-compact"
+                                  buttonText={primaryEntry.entry_code || "Asiento"}
+                                />
+                              </div>
+                            ) : (
+                              <span className="text-xs text-ink-300 font-mono">—</span>
+                            )}
                           </td>
                           <td
                             className={`px-4 py-2.5 text-right font-bold tabular-nums ${
@@ -249,7 +313,8 @@ export default async function CajaChicaPage() {
                             {tx.type === "ingreso" ? "+" : "−"}${tx.amount.toFixed(2)}
                           </td>
                         </tr>
-                      ))}
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
