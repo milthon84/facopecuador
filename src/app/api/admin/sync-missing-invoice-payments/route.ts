@@ -1,3 +1,4 @@
+import { ecuadorToday } from "@/lib/ecuador-time";
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import {
@@ -92,7 +93,7 @@ export async function POST(req: Request) {
         inv.issue_date ||
         (inv.created_at
           ? String(inv.created_at).split("T")[0]
-          : new Date().toISOString().split("T")[0]);
+          : ecuadorToday());
 
       const { data: payments } = await supabase
         .from("invoice_payments")

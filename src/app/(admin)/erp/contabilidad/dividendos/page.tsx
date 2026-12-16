@@ -1,3 +1,4 @@
+import { ecuadorToday } from "@/lib/ecuador-time";
 import { createAdminClient } from "@/lib/supabase/admin";
 import Link from "next/link";
 import { ArrowLeft, Plus, DollarSign, CheckCircle2, Clock, XCircle } from "lucide-react";
@@ -11,7 +12,7 @@ async function markPaid(formData: FormData) {
   "use server";
   await assertWritePermission("/erp/contabilidad");
   const id = formData.get("id") as string;
-  const paid_date = new Date().toISOString().split("T")[0];
+  const paid_date = ecuadorToday();
   const supabase = createAdminClient();
   await supabase.from("dividends").update({ status: "paid", paid_date }).eq("id", id);
   revalidatePath("/erp/contabilidad/dividendos");

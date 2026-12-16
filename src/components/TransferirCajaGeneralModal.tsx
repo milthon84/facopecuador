@@ -1,4 +1,5 @@
 "use client";
+import { ecuadorToday } from "@/lib/ecuador-time";
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
@@ -28,7 +29,7 @@ export default function TransferirCajaGeneralModal({
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = ecuadorToday();
   const [destinoId, setDestinoId] = useState(destinos[0]?.id || "");
   const [amount, setAmount] = useState("");
   const [date, setDate] = useState(today);

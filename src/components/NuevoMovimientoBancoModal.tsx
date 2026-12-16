@@ -1,4 +1,5 @@
 "use client";
+import { ecuadorToday } from "@/lib/ecuador-time";
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
@@ -23,7 +24,7 @@ export default function NuevoMovimientoBancoModal({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const isDeposit = defaultType === "ingreso";
-  const today = new Date().toISOString().slice(0, 10);
+  const today = ecuadorToday();
 
   const [categoria, setCategoria] = useState(categorias[0] || "");
   const [amount, setAmount] = useState("");

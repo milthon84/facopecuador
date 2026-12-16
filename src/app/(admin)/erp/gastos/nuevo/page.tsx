@@ -1,3 +1,4 @@
+import { ecuadorToday } from "@/lib/ecuador-time";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getVerifiedUser } from "@/lib/auth-cache";
 import { getCachedActiveBankAccounts, getCachedExpenseAccountsCatalog } from "@/lib/catalog-cache";
@@ -466,7 +467,7 @@ export default async function NuevoGastoPage({
     searchParamsPromise ? searchParamsPromise : Promise.resolve({} as { factura?: string }),
   ]);
   const isAdmin  = userRole === "admin";
-  const today    = new Date().toISOString().split("T")[0];
+  const today    = ecuadorToday();
   const supabase = createAdminClient();
 
   const [

@@ -1,3 +1,4 @@
+import { ecuadorToday } from "@/lib/ecuador-time";
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getCachedUserAndPermissions } from "@/lib/auth-cache";
@@ -91,7 +92,7 @@ export async function POST(req: NextRequest) {
       phone: c.phone || c.telefono || c.numero || "Sin número",
       agent_name: c.agent_name || c.asesor || "Recepción / Asesor",
       channel: c.channel || "whatsapp",
-      chat_date: c.chat_date || (c.started_at ? c.started_at.slice(0, 10) : new Date().toISOString().slice(0, 10)),
+      chat_date: c.chat_date || (c.started_at ? c.started_at.slice(0, 10) : ecuadorToday()),
       started_at: c.started_at || new Date().toISOString(),
       ended_at: c.ended_at || null,
       messages_count: c.messages_count || (c.transcript ? c.transcript.split("\n").length : 0),

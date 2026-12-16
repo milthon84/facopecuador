@@ -1,4 +1,5 @@
 "use client";
+import { ecuadorToday } from "@/lib/ecuador-time";
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
@@ -17,7 +18,7 @@ export default function NuevoActivoModal({ bankAccounts = [] }: Props) {
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = ecuadorToday();
   const [name, setName] = useState("");
   const [assetTypeKey, setAssetTypeKey] = useState("equipos_medicos");
   const [purchaseDate, setPurchaseDate] = useState(today);

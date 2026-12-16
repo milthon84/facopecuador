@@ -1,3 +1,4 @@
+import { ecuadorToday } from "@/lib/ecuador-time";
 import { createAdminClient } from "@/lib/supabase/admin";
 import Link from "next/link";
 import { BookOpen, TrendingUp, TrendingDown, Scale, FileBarChart2, Receipt, FileSpreadsheet, DollarSign, Lock, Building2, ShieldCheck, ListTree, FileCheck2, Calendar, CheckCircle2, Download } from "lucide-react";
@@ -242,7 +243,7 @@ export default async function ContabilidadPage({
       .split("-")
       .map(Number);
     const atsFrom = period === "all" ? "2024-01-01" : new Date(atsYear, atsMonth - 1, 1).toISOString().split("T")[0];
-    const atsTo   = period === "all" ? new Date().toISOString().split("T")[0] : new Date(atsYear, atsMonth, 0).toISOString().split("T")[0];
+    const atsTo   = period === "all" ? ecuadorToday() : new Date(atsYear, atsMonth, 0).toISOString().split("T")[0];
 
     const [{ data: invs }, { data: exps }] = await Promise.all([
       supabase

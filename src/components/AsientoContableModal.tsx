@@ -1,4 +1,5 @@
 "use client";
+import { ecuadorToday } from "@/lib/ecuador-time";
 
 import { useState } from "react";
 import { Eye, Scale, CheckCircle2, X } from "lucide-react";
@@ -45,7 +46,7 @@ export function buildInvoiceJournalEntries(invoice: any, linkedCn?: any): Journa
   const ivaAmt = Number(invoice.iva_amount || 0);
   const invDate =
     invoice.issue_date ||
-    (invoice.created_at ? String(invoice.created_at).split("T")[0] : new Date().toISOString().split("T")[0]);
+    (invoice.created_at ? String(invoice.created_at).split("T")[0] : ecuadorToday());
 
   // Resolver cuentas contables según origen (Clínica, Cursos, Coworking, Otros)
   const area = (invoice.billing_area || invoice.area || "").toLowerCase();

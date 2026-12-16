@@ -1,3 +1,4 @@
+import { ecuadorToday } from "@/lib/ecuador-time";
 import { createAdminClient } from "@/lib/supabase/admin";
 import BloqueosEditor from "@/components/BloqueosEditor";
 import { assertPermission, hasWritePermission } from "@/lib/auth-action";
@@ -9,7 +10,7 @@ export default async function BloqueosPage() {
   const canEdit = await hasWritePermission("/erp/bloqueos");
 
   const supabase = createAdminClient();
-  const today = new Date().toISOString().slice(0, 10);
+  const today = ecuadorToday();
   const { data: exceptions } = await supabase
     .from("availability_exceptions")
     .select("*")

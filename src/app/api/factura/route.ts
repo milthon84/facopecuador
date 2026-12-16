@@ -1,3 +1,4 @@
+import { ecuadorToday } from "@/lib/ecuador-time";
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { generarClaveAcceso, generarXMLFactura, SRIInvoiceData, getTipoIdentificacion } from "@/lib/sri";
@@ -456,7 +457,7 @@ export async function POST(req: Request) {
         }).eq("id", invoice.id);
       } catch { /* columna aún no existe — ejecutar migration_cuentas_cobrar_pagar.sql */ }
 
-      const today = new Date().toISOString().split("T")[0];
+      const today = ecuadorToday();
 
       if (bank_account_id) {
         // Transferencia/Tarjeta → registra en la cuenta bancaria seleccionada

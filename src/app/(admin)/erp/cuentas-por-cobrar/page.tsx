@@ -1,3 +1,4 @@
+import { ecuadorToday } from "@/lib/ecuador-time";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { redirect } from "next/navigation";
 import { assertPermission, assertWritePermission, hasWritePermission } from "@/lib/auth-action";
@@ -27,7 +28,7 @@ async function confirmFullPayment(formData: FormData) {
   const amount         = r2(Number(formData.get("amount")));
   const payment_method = (formData.get("payment_method") as string) || "efectivo";
   const comprobante_ref = (formData.get("comprobante_ref") as string)?.trim() || null;
-  const today          = new Date().toISOString().split("T")[0];
+  const today          = ecuadorToday();
   const payment_date   = (formData.get("payment_date") as string) || today;
   const bank_account_id = (formData.get("bank_account_id") as string) || null;
 
@@ -108,7 +109,7 @@ async function recordPartialPayment(formData: FormData) {
   const amount         = r2(Number(formData.get("amount")));
   const payment_method = (formData.get("payment_method") as string) || "efectivo";
   const comprobante_ref = (formData.get("comprobante_ref") as string)?.trim() || null;
-  const payment_date   = (formData.get("payment_date") as string) || new Date().toISOString().split("T")[0];
+  const payment_date   = (formData.get("payment_date") as string) || ecuadorToday();
   const bank_account_id = (formData.get("bank_account_id") as string) || null;
 
   if (amount <= 0) throw new Error("Monto inválido");
@@ -220,7 +221,7 @@ export default async function CuentasPorCobrarPage({
 
   const totalPendiente = r2(list.reduce((s, i) => s + i.pending, 0));
   const selectedId     = canEdit ? (searchParams.pay ?? null) : null;
-  const today          = new Date().toISOString().split("T")[0];
+  const today          = ecuadorToday();
 
   return (
     <div className="max-w-5xl mx-auto">

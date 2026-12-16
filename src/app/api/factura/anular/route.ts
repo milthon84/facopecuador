@@ -1,3 +1,4 @@
+import { ecuadorToday } from "@/lib/ecuador-time";
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getSessionUser } from "@/lib/supabase/auth";
@@ -45,7 +46,7 @@ export async function POST(req: Request) {
     }
 
     // Validar que el mes de la factura no se encuentre cerrado
-    const issueDate = invoice.created_at ? invoice.created_at.split("T")[0] : new Date().toISOString().split("T")[0];
+    const issueDate = invoice.created_at ? invoice.created_at.split("T")[0] : ecuadorToday();
     try {
       await assertMonthOpen(issueDate);
     } catch (err: any) {

@@ -1,3 +1,4 @@
+import { ecuadorToday } from "@/lib/ecuador-time";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { redirect, notFound } from "next/navigation";
 import { assertPermission, assertWritePermission, hasWritePermission } from "@/lib/auth-action";
@@ -131,7 +132,7 @@ export default async function AssetDetailPage({ params }: { params: Promise<{ id
     : 0;
   const currentBookValue = r2(asset.purchase_value - totalAccum);
 
-  const today = new Date().toISOString().split("T")[0];
+  const today = ecuadorToday();
   const assetCode = extractAssetCode(asset);
   const acctInfo = getAssetAccountInfo(asset);
 
