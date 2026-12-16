@@ -30,7 +30,7 @@ export default function NuevoMovimientoBancoModal({
   const [date, setDate] = useState(today);
   const [reference, setReference] = useState("");
   const [description, setDescription] = useState("");
-  const [paymentMethod, setPaymentMethod] = useState(isDeposit ? "deposito" : "transferencia");
+  const [paymentMethod, setPaymentMethod] = useState(isDeposit ? "efectivo" : "transferencia");
 
   function handleOpen() {
     setCategoria(categorias[0] || "");
@@ -38,7 +38,7 @@ export default function NuevoMovimientoBancoModal({
     setDate(today);
     setReference("");
     setDescription("");
-    setPaymentMethod(isDeposit ? "deposito" : "transferencia");
+    setPaymentMethod(isDeposit ? "efectivo" : "transferencia");
     setErrorMsg(null);
     setIsOpen(true);
   }
