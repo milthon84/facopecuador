@@ -118,7 +118,7 @@ export type DatosBancariosProveedor = {
 // Valida el formulario de datos bancarios antes de guardarlo en el proveedor.
 export function validarDatosBancariosProveedor(d: DatosBancariosProveedor): string[] {
   const errores: string[] = [];
-  if (!/^\d{13}$/.test(d.ruc)) errores.push("el RUC del proveedor debe tener 13 dígitos");
+  if (!/^\d{10}$|^\d{13}$/.test(d.ruc)) errores.push("el RUC o cédula del proveedor debe tener 10 o 13 dígitos");
   if (!limpiarTexto(d.nombreBeneficiario)) errores.push("falta el nombre del beneficiario");
   if (!["C", "R", "P"].includes(d.tipoIdentificacion)) errores.push("tipo de identificación inválido");
   if (!d.numeroIdentificacion.trim()) errores.push("falta el número de identificación");

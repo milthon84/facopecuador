@@ -1,9 +1,8 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import Link from "next/link";
-import { ArrowLeft, CheckCircle2, AlertCircle } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { assertPermission, hasWritePermission } from "@/lib/auth-action";
-import { guardarDatosBancariosProveedor } from "./actions";
-import { BANCOS_PAGO_PICHINCHA } from "@/lib/bancos-pago-pichincha";
+import FormProveedorBanco from "./FormProveedorBanco";
 
 export const dynamic = "force-dynamic";
 
@@ -19,11 +18,9 @@ type Fila = {
   bank_code: string | null;
 };
 
-const INPUT = "w-full rounded-lg border border-ink-200 px-2 py-1.5 text-sm";
-
 export default async function ProveedoresBancosPage() {
   const supabase = createAdminClient();
-  const [, canEdit, { data: gastos }, { data: proveedores }] = await Promise.all([
+  const [, canEdit, { data: gastos }, { data: proveedores, error: errProveedores }] = await Promise.all([
     assertPermission("/erp/cuentas-por-pagar"),
     hasWritePermission("/erp/cuentas-por-pagar"),
     supabase.from("expenses").select("supplier_ruc, supplier_name").not("supplier_ruc", "is", null),
@@ -55,59 +52,31 @@ export default async function ProveedoresBancosPage() {
         Se usan para generar el archivo de pagos masivos de Banco Pichincha. Solo los proveedores con
         cuenta completa entran al archivo. Completados: {completos} de {filas.length}.
       </p>
+      {errProveedores && (
+        <p className="mb-4 text-sm text-red-700">No se pudieron leer los datos guardados: {errProveedores.message}</p>
+      )}
 
       {filas.length === 0 && <p className="text-ink-500">No hay proveedores con gastos registrados.</p>}
 
       <div className="space-y-3">
         {filas.map((f) => {
           const completo = !!(f.bank_account_number && f.bank_account_type && f.beneficiary_id_type && f.beneficiary_id);
+          // Cédula de 10 dígitos: por defecto se trata como cédula, no como RUC.
+          const tipoPorDefecto = f.ruc.length === 10 ? "C" : "R";
           return (
-            <form key={f.ruc} action={guardarDatosBancariosProveedor}
-              className="bg-white border border-ink-200 rounded-2xl p-4 shadow-sm">
-              <input type="hidden" name="ruc" value={f.ruc} />
-              <input type="hidden" name="razon_social" value={f.razon_social} />
-              <div className="flex items-center justify-between mb-3">
-                <div>
-                  <p className="font-semibold text-ink-900">{f.razon_social}</p>
-                  <p className="text-xs text-ink-500">RUC {f.ruc}</p>
-                </div>
-                {completo
-                  ? <span className="inline-flex items-center gap-1 text-xs text-green-700"><CheckCircle2 size={14} /> Completo</span>
-                  : <span className="inline-flex items-center gap-1 text-xs text-amber-700"><AlertCircle size={14} /> Falta completar</span>}
-              </div>
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                <label className="text-xs text-ink-700">Nombre beneficiario
-                  <input name="nombre_beneficiario" defaultValue={f.beneficiary_name ?? f.razon_social} className={INPUT} disabled={!canEdit} />
-                </label>
-                <label className="text-xs text-ink-700">Tipo de identificación
-                  <select name="tipo_identificacion" defaultValue={f.beneficiary_id_type ?? "R"} className={INPUT} disabled={!canEdit}>
-                    <option value="R">RUC</option><option value="C">Cédula</option><option value="P">Pasaporte</option>
-                  </select>
-                </label>
-                <label className="text-xs text-ink-700">Número de identificación
-                  <input name="numero_identificacion" defaultValue={f.beneficiary_id ?? f.ruc} className={INPUT} disabled={!canEdit} />
-                </label>
-                <label className="text-xs text-ink-700">Tipo de cuenta
-                  <select name="tipo_cuenta" defaultValue={f.bank_account_type ?? ""} className={INPUT} disabled={!canEdit}>
-                    <option value="">Sin cuenta</option><option value="AHO">Ahorros</option><option value="CTE">Corriente</option>
-                  </select>
-                </label>
-                <label className="text-xs text-ink-700">Número de cuenta
-                  <input name="numero_cuenta" defaultValue={f.bank_account_number ?? ""} className={INPUT} disabled={!canEdit} />
-                </label>
-                <label className="text-xs text-ink-700">Banco
-                  <select name="codigo_banco" defaultValue={f.bank_code ?? ""} className={INPUT} disabled={!canEdit}>
-                    <option value="">Sin banco</option>
-                    {BANCOS_PAGO_PICHINCHA.map((b) => <option key={b.codigo} value={b.codigo}>{b.codigo} – {b.nombre}</option>)}
-                  </select>
-                </label>
-                {canEdit && (
-                  <div className="flex items-end">
-                    <button type="submit" className="w-full rounded-lg bg-ink-900 text-white text-sm py-1.5 hover:bg-ink-700">Guardar</button>
-                  </div>
-                )}
-              </div>
-            </form>
+            <FormProveedorBanco
+              key={f.ruc}
+              ruc={f.ruc}
+              razonSocial={f.razon_social}
+              beneficiaryName={f.beneficiary_name ?? f.razon_social}
+              beneficiaryIdType={f.beneficiary_id_type ?? tipoPorDefecto}
+              beneficiaryId={f.beneficiary_id ?? f.ruc}
+              bankCode={f.bank_code ?? ""}
+              bankAccountType={f.bank_account_type ?? ""}
+              bankAccountNumber={f.bank_account_number ?? ""}
+              completo={completo}
+              canEdit={canEdit}
+            />
           );
         })}
       </div>

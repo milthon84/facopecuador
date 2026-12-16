@@ -87,12 +87,15 @@ describe("validarDatosBancariosProveedor", () => {
   it("exige un banco de la lista cuando hay cuenta", () => {
     expect(validarDatosBancariosProveedor({ ...DATOS_OK, codigoBanco: "9999" })).toEqual(["seleccione el banco de la lista"]);
   });
+  it("acepta cédula de 10 dígitos como clave del proveedor", () => {
+    expect(validarDatosBancariosProveedor({ ...DATOS_OK, ruc: "1712345678" })).toEqual([]);
+  });
   it("permite dejar la cuenta vacía (proveedor sin datos aún)", () => {
     expect(validarDatosBancariosProveedor({ ...DATOS_OK, tipoCuenta: "", numeroCuenta: "" })).toEqual([]);
   });
   it("marca cuenta a medias y formato incorrecto", () => {
     expect(validarDatosBancariosProveedor({ ...DATOS_OK, numeroCuenta: "" })).toEqual(["falta el número de cuenta"]);
     expect(validarDatosBancariosProveedor({ ...DATOS_OK, numeroCuenta: "21-x" })).toEqual(["el número de cuenta debe ser solo dígitos"]);
-    expect(validarDatosBancariosProveedor({ ...DATOS_OK, ruc: "123" })).toEqual(["el RUC del proveedor debe tener 13 dígitos"]);
+    expect(validarDatosBancariosProveedor({ ...DATOS_OK, ruc: "123" })).toEqual(["el RUC o cédula del proveedor debe tener 10 o 13 dígitos"]);
   });
 });
