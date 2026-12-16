@@ -116,7 +116,7 @@ export default function DescargarSriButton({ activeMonth }: { activeMonth: strin
   };
 
   return (
-    <div className="flex flex-col items-end gap-1.5">
+    <>
       <button
         type="button"
         onClick={iniciar}
@@ -134,10 +134,10 @@ export default function DescargarSriButton({ activeMonth }: { activeMonth: strin
         </span>
       </button>
 
-      {mensaje && <p className="text-[11px] text-red-600 max-w-xs text-right">{mensaje}</p>}
+      {mensaje && <p className="basis-full text-[11px] text-red-600">{mensaje}</p>}
 
       {sinExtension && (
-        <div className="text-[11px] text-ink-700 max-w-xs bg-lilac-50 border border-lilac-200 rounded-xl p-3 space-y-1.5">
+        <div className="basis-full text-[11px] text-ink-700 bg-lilac-50 border border-lilac-200 rounded-xl p-3 space-y-1.5">
           <p className="font-semibold">Falta instalar la extensión de FACOP en este navegador.</p>
           <ol className="list-decimal pl-4 space-y-0.5">
             <li>Descarga el complemento y descomprímelo en una carpeta de tu PC.</li>
@@ -156,7 +156,7 @@ export default function DescargarSriButton({ activeMonth }: { activeMonth: strin
       )}
 
       {resumen && (
-        <div className="text-[11px] text-ink-600 max-w-xs text-right space-y-0.5">
+        <div className="basis-full text-[11px] text-ink-600 space-y-0.5">
           <p>
             {resumen.totalClaves} claves: {resumen.insertadas} nuevas como pendientes, {resumen.yaExistian} ya
             estaban.
@@ -179,6 +179,6 @@ export default function DescargarSriButton({ activeMonth }: { activeMonth: strin
           )}
         </div>
       )}
-    </div>
+    </>
   );
 }

@@ -1026,7 +1026,7 @@ export default function GastosListClient({
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 animate-fadeIn">
           <div className="bg-white rounded-2xl max-w-3xl w-full border border-lilac-200 shadow-xl overflow-hidden flex flex-col max-h-[85vh]">
             {/* Header Modal */}
-            <div className="px-5 py-4 border-b border-lilac-100 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-2 bg-gradient-to-r from-lilac-50/70 via-indigo-50/40 to-teal-50/50">
+            <div className="px-5 py-4 border-b border-lilac-100 flex flex-col gap-3 bg-gradient-to-r from-lilac-50/70 via-indigo-50/40 to-teal-50/50">
               <div className="flex items-center gap-2.5 min-w-0">
                 <div className="w-9 h-9 rounded-xl bg-lilac-600 text-white flex items-center justify-center shadow-xs shrink-0">
                   <Receipt size={18} />
@@ -1043,7 +1043,7 @@ export default function GastosListClient({
                   </p>
                 </div>
               </div>
-              <div className="flex flex-wrap items-start gap-2 sm:shrink-0">
+              <div className="flex flex-wrap items-center gap-2 w-full">
                 {canEdit && <DescargarSriButton activeMonth={activeMonth} />}
                 <button
                   type="button"
