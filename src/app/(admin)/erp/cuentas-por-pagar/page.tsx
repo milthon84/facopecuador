@@ -149,10 +149,9 @@ export default async function CuentasPorPagarPage({
               Datos bancarios de proveedores
             </Link>
             {list.length > 0 && (
-              <a href={`/api/admin/pagos-masivos-pichincha?ids=${list.map((e) => e.id).join(",")}`}
-                className="text-sm text-red-700 hover:underline">
-                Descargar archivo Pichincha (TXT)
-              </a>
+              <Link href="/erp/cuentas-por-pagar/pagos-pichincha" className="text-sm text-red-700 hover:underline">
+                Generar archivo Pichincha (elegir proveedores)
+              </Link>
             )}
           </div>
         </div>

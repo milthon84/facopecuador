@@ -16,8 +16,10 @@ export async function GET(req: Request) {
     if (!user) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
 
     const url = new URL(req.url);
-    const ids = (url.searchParams.get("ids") || "").split(",").map((s) => s.trim()).filter(Boolean);
-    if (!ids.length) return NextResponse.json({ error: "Indique los gastos a pagar" }, { status: 400 });
+    const ids = url.searchParams.getAll("ids").flatMap((v) => v.split(",")).map((s) => s.trim()).filter(Boolean);
+    if (!ids.length) {
+      return NextResponse.redirect(new URL("/erp/cuentas-por-pagar/pagos-pichincha?aviso=" + encodeURIComponent("No marcaste ningún gasto para incluir en el archivo."), req.url));
+    }
 
     const supabase = createAdminClient();
     const { data: expenses, error } = await supabase
@@ -67,13 +69,23 @@ export async function GET(req: Request) {
 
     const resultado = construirArchivoPagoMasivo(filas);
     const bloqueado = resultado.errores.length > 0 || sinCuenta.length > 0;
-    if (url.searchParams.get("formato") === "json" || bloqueado) {
+    const volver = (mensaje: string) => NextResponse.redirect(
+      new URL(`/erp/cuentas-por-pagar/pagos-pichincha?aviso=${encodeURIComponent(mensaje)}`, req.url),
+    );
+
+    if (url.searchParams.get("formato") === "json") {
       return NextResponse.json(
         { incluidos: filas.length, total: resultado.total, errores: resultado.errores, sinCuenta, sinSaldo },
         { status: resultado.errores.length ? 422 : 200 },
       );
     }
-    if (!resultado.contenido) return NextResponse.json({ error: "No hay pagos pendientes para incluir" }, { status: 404 });
+    if (bloqueado) {
+      const partes: string[] = [];
+      if (sinCuenta.length) partes.push(`Faltan datos bancarios de: ${sinCuenta.map((s) => s.proveedor).join(", ")}. Complétalos en Datos bancarios de proveedores.`);
+      if (resultado.errores.length) partes.push(`Revisa estas filas: ${resultado.errores.map((e) => `fila ${e.fila}: ${e.mensaje}`).join("; ")}.`);
+      return volver(partes.join(" "));
+    }
+    if (!resultado.contenido) return volver("No hay pagos pendientes para incluir en el archivo.");
 
     const fecha = new Date().toISOString().slice(0, 10);
     return new NextResponse(resultado.contenido, {
