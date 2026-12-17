@@ -139,7 +139,7 @@ export default async function CursoDetallePage({
     supabase.from("curso_modulos").select("*, modulo_profesores(module_id, teacher_id, profesores(id, full_name, specialty))").eq("course_id", id).order("number"),
     supabase.from("curso_profesores").select("role, profesores(*)").eq("course_id", id),
     supabase.from("profesores").select("id, full_name, specialty").eq("is_teacher", true).order("full_name"),
-    supabase.from("curso_inscripciones").select("id, status, created_at, alumnos(*), curso_modulo_inscripciones(id, billing_status)").eq("course_id", id).order("created_at", { ascending: false }),
+    supabase.from("curso_inscripciones").select("id, status, created_at, alumnos(*), curso_modulo_inscripciones(id, billing_status, invoice_id)").eq("course_id", id).order("created_at", { ascending: false }),
     supabase.from("alumnos").select("id, full_name, document_number, phone, email").order("full_name"),
   ]);
 
@@ -516,7 +516,7 @@ export default async function CursoDetallePage({
 
                     const modInscriptions = e.curso_modulo_inscripciones || [];
                     const isNoFiscal = e.payment_type === "no_fiscal" || modInscriptions.some((m: any) => m.billing_status === "free");
-                    const isPaidFromModules = modInscriptions.some((m: any) => m.billing_status === "invoiced") || e.payment_type === "full_course";
+                    const isPaidFromModules = modInscriptions.some((m: any) => m.billing_status === "invoiced" && !!m.invoice_id) || e.payment_type === "full_course";
                     const matchedInvoice = courseInvoices.find((inv: any) => 
                       inv.client_document && 
                       student.document_number && 
