@@ -566,7 +566,7 @@ export default async function ClasesPage({
               const isCompleted = e.status === "completed";
 
               const mb = moduleBillingList.find((m: any) => m.enrollment_id === e.id);
-              const isModulePaid = mb && (mb.billing_status === "invoiced" || mb.billing_status === "free");
+              const isModulePaid = mb && ((mb.billing_status === "invoiced" && !!mb.invoice_id) || mb.billing_status === "free");
 
               return isFullCourse || isNoFiscal || isCompleted || isModulePaid;
             });
@@ -592,7 +592,7 @@ export default async function ClasesPage({
               const isInscriptionInvoice = Array.isArray(items) && items.some((item: any) =>
                 item.description?.toLowerCase().includes("inscripción") || item.description?.toLowerCase().includes("inscripcion")
               );
-              const realBillingStatus = (mb.billing_status === "invoiced" && isInscriptionInvoice) ? "pending" : mb.billing_status;
+              const realBillingStatus = (mb.billing_status === "invoiced" && (isInscriptionInvoice || !mb.invoice_id)) ? "pending" : mb.billing_status;
 
               billingMap.set(mb.enrollment_id, {
                 billingStatus: realBillingStatus,
