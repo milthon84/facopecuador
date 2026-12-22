@@ -12,6 +12,7 @@ import { assertPermission, assertWritePermission, hasWritePermission } from "@/l
 import ConfirmDeleteButton from "@/components/ConfirmDeleteButton";
 import { sendCourseNoticeEmail } from "@/lib/email";
 import NoticeComposerClient from "@/components/NoticeComposerClient";
+import EncuestaClaseSection from "@/components/EncuestaClaseSection";
 import CourseClasesTabsClient from "./CourseClasesTabsClient";
 import PagoModuloModal from "@/components/PagoModuloModal";
 import { syncMissingModuleInscriptions } from "@/lib/courses";
@@ -700,6 +701,7 @@ export default async function ClasesPage({
 
                   {/* FORMULARIO DE ASISTENCIA Y CONTROL DE PAGOS */}
                   {activeClass ? (
+                    <>
                     <form action={saveDirectAttendance} className="space-y-3">
                       <input type="hidden" name="courseId" value={courseId} />
                       <input type="hidden" name="moduleId" value={selectedModule.id} />
@@ -876,6 +878,8 @@ export default async function ClasesPage({
                         </div>
                       )}
                     </form>
+                    <EncuestaClaseSection classId={activeClass.id} canEdit={canEdit} />
+                    </>
                   ) : (
                     <div className="p-8 text-center text-xs text-ink-500 italic bg-lilac-50/20 border border-lilac-100 rounded-xl">
                       Para empezar a tomar asistencia, ingresa la fecha arriba y presiona <strong>"+ Nueva Clase"</strong>.
