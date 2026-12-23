@@ -88,7 +88,7 @@ export function construirMensajeEncuesta(params: {
     `Hola 👋 Queremos saber cómo les pareció el *${params.nombreModulo}* de *${params.nombreCurso}*.\n\n` +
     `👨‍⚕️ *Docente:* ${params.docentes}\n` +
     `📚 *Temas:*\n${limitarTemasWhatsApp(params.temas)}\n\n` +
-    `Es una encuesta para mejorar nuestros servicios. Toma 2 minutos y es anónima:\n${params.url}\n\n` +
+    `Es una encuesta para mejorar nuestros servicios. Toma 2 minutos, es anónima y estará disponible 24 horas:\n${params.url}\n\n` +
     `¡Gracias! FACOP Ecuador`
   );
 }
@@ -99,6 +99,28 @@ export function construirUrlWhatsAppCompartir(mensaje: string): string {
 }
 
 /** Tope de respuestas por módulo: inscritos + 20% de margen, con mínimo de 10. */
+/** Horas que la encuesta sigue abierta desde que el docente la marca como enviada al grupo. */
+export const VIGENCIA_ENCUESTA_HORAS = 24;
+
+/**
+ * Una encuesta vence 24 h después de su último envío marcado. Si todavía no se marcó como
+ * enviada (enviadaAt vacío), no vence. Volver a marcarla reinicia el plazo.
+ */
+export function encuestaVencida(enviadaAt: string | null | undefined, ahora: Date = new Date()): boolean {
+  if (!enviadaAt) return false;
+  const envio = new Date(enviadaAt).getTime();
+  if (Number.isNaN(envio)) return false;
+  return ahora.getTime() >= envio + VIGENCIA_ENCUESTA_HORAS * 60 * 60 * 1000;
+}
+
+/** Fecha en que cierra la encuesta enviada en `enviadaAt`, o null si no está enviada. */
+export function cierreEncuesta(enviadaAt: string | null | undefined): Date | null {
+  if (!enviadaAt) return null;
+  const envio = new Date(enviadaAt).getTime();
+  if (Number.isNaN(envio)) return null;
+  return new Date(envio + VIGENCIA_ENCUESTA_HORAS * 60 * 60 * 1000);
+}
+
 export function limiteRespuestasEncuesta(inscritos: number): number {
   const base = Number.isFinite(inscritos) && inscritos > 0 ? Math.floor(inscritos) : 0;
   return Math.max(10, Math.ceil(base * 1.2));

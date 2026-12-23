@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sendConfirmationEmail, sendAdminNotification } from "@/lib/email";
+import { medirTiempo } from "@/lib/medicion-tiempos";
 
 const schema = z.object({
   // Puede venir anidado en patient o plano a primer nivel para herramientas como n8n
@@ -23,7 +24,7 @@ const schema = z.object({
   doctor_id: z.string().uuid().nullable().optional(),
 });
 
-export async function POST(req: Request) {
+async function POSTBase(req: Request) {
   let body: unknown;
   try {
     body = await req.json();
@@ -175,4 +176,8 @@ export async function POST(req: Request) {
   }
 
   return NextResponse.json({ appointment_id: appt.id });
+}
+
+export async function POST(...args: Parameters<typeof POSTBase>): ReturnType<typeof POSTBase> {
+  return medirTiempo("guardar cita", () => POSTBase(...args));
 }

@@ -1,6 +1,7 @@
 "use server";
 
 import { createAdminClient } from "@/lib/supabase/admin";
+import { medirTiempo } from "@/lib/medicion-tiempos";
 import { assertPermission, assertWritePermission } from "@/lib/auth-action";
 import { ecuadorToday } from "@/lib/ecuador-time";
 import { aplicarCambioDocentes } from "@/lib/modulo-docentes";
@@ -9,6 +10,8 @@ import {
   MAX_TEMAS_ENCUESTA,
   construirMensajeEncuesta,
   construirUrlWhatsAppCompartir,
+  cierreEncuesta,
+  encuestaVencida,
   generarTokenEncuesta,
   resumenEncuesta,
 } from "@/lib/encuesta-clase";
@@ -79,6 +82,37 @@ async function cargarDatosModulo(moduleId: string) {
     docentesActuales,
     docentesSugeridos,
     temasSugeridos,
+  };
+}
+
+/**
+ * Solo lo que el guardado necesita: nombres del curso y del módulo, y docentes asignados.
+ * Las consultas van en paralelo y no leen clases ni docentes sugeridos (el guardado recibe los temas).
+ */
+async function cargarBasicoModulo(moduleId: string) {
+  const supabase = createAdminClient();
+  const [moduloRes, asignadosRes] = await Promise.all([
+    supabase
+      .from("curso_modulos")
+      .select("id, number, name, cursos(name)")
+      .eq("id", moduleId)
+      .single(),
+    supabase
+      .from("modulo_profesores")
+      .select("teacher_id, profesores(id, full_name)")
+      .eq("module_id", moduleId),
+  ]);
+  const modulo = moduloRes.data as any;
+  if (moduloRes.error || !modulo) return null;
+
+  const docentesActuales: DocenteOpcion[] = (asignadosRes.data || [])
+    .map((d: any) => d.profesores)
+    .filter((p: any): p is DocenteOpcion => !!p?.id && !!p?.full_name);
+
+  return {
+    nombreCurso: modulo.cursos?.name || "el curso",
+    nombreModulo: `Módulo ${modulo.number}: ${modulo.name}`,
+    docentesActuales,
   };
 }
 
@@ -196,7 +230,7 @@ export async function obtenerEncuestaModuloAction(moduleId: string) {
  * Guarda los docentes y los temas confirmados. Los docentes del módulo quedan exactamente
  * como están marcados aquí (se pueden agregar o quitar varios). Devuelve el enlace de WhatsApp. No envía nada.
  */
-export async function confirmarDatosEncuestaModuloAction(moduleId: string, docenteIds: string[], temas: string) {
+async function confirmarDatosEncuestaModuloActionBase(moduleId: string, docenteIds: string[], temas: string) {
   try {
     await assertWritePermission("/erp/cursos");
     const ids = Array.from(new Set((docenteIds || []).filter((id) => typeof id === "string" && id.length > 0 && id.length <= 64)));
@@ -208,15 +242,16 @@ export async function confirmarDatosEncuestaModuloAction(moduleId: string, docen
       return { success: false, error: "El texto de los temas es demasiado largo." };
     }
 
-    const datos = await cargarDatosModulo(moduleId);
+    // Lecturas independientes en paralelo: módulo, docentes elegidos y enlace de la encuesta.
+    const supabase = createAdminClient();
+    const [datos, profRes, enlaceRes] = await Promise.all([
+      cargarBasicoModulo(moduleId),
+      supabase.from("profesores").select("id, full_name").in("id", ids).eq("is_teacher", true),
+      supabase.from("curso_encuesta_modulo").select("token").eq("module_id", moduleId).maybeSingle(),
+    ]);
     if (!datos) return { success: false, error: "Módulo no encontrado." };
 
-    const supabase = createAdminClient();
-    const { data: profesores, error: profError } = await supabase
-      .from("profesores")
-      .select("id, full_name")
-      .in("id", ids)
-      .eq("is_teacher", true);
+    const { data: profesores, error: profError } = profRes;
     if (profError || !profesores || profesores.length !== ids.length) {
       return { success: false, error: "Alguno de los docentes elegidos no existe." };
     }
@@ -225,11 +260,7 @@ export async function confirmarDatosEncuestaModuloAction(moduleId: string, docen
     const nombresTexto = seleccionados.map((d) => d.full_name).join(", ").slice(0, MAX_DOCENTES_ENCUESTA);
 
     // Antes de tocar docentes, confirmar que el enlace de la encuesta existe.
-    const { data: enlaceExistente } = await supabase
-      .from("curso_encuesta_modulo")
-      .select("token")
-      .eq("module_id", moduleId)
-      .maybeSingle();
+    const { data: enlaceExistente } = enlaceRes;
     if (!enlaceExistente) return { success: false, error: "Primero abre la encuesta para generar el enlace." };
 
     const confirmadoAt = new Date().toISOString();
@@ -361,3 +392,69 @@ export async function resultadosEncuestaModuloAction(moduleId: string) {
     return { success: false, error: err.message || "No se pudieron cargar los resultados." };
   }
 }
+
+/**
+ * Informe de la encuesta, sin nombres. Solo se entrega cuando la encuesta ya cerró (24 h después
+ * del último envío). El permiso se revisa aquí, en el servidor.
+ */
+export async function obtenerInformeEncuestaModuloAction(moduleId: string) {
+  try {
+    await assertPermission("/erp/cursos");
+    const supabase = createAdminClient();
+
+    const { data: enlace } = await supabase
+      .from("curso_encuesta_modulo")
+      .select("enviada_at")
+      .eq("module_id", moduleId)
+      .maybeSingle();
+    const enviadaAt = (enlace?.enviada_at as string | null | undefined) ?? null;
+    if (!encuestaVencida(enviadaAt)) {
+      return {
+        success: false as const,
+        error: "El informe todavía no está disponible.",
+        disponibleAt: cierreEncuesta(enviadaAt)?.toISOString() ?? null,
+      };
+    }
+
+    const datos = await cargarBasicoModulo(moduleId);
+    if (!datos) return { success: false as const, error: "Módulo no encontrado." };
+
+    const { data: inscritosRows } = await supabase
+      .from("curso_modulo_inscripciones")
+      .select("id, curso_inscripciones(status)")
+      .eq("module_id", moduleId);
+    const inscritos = (inscritosRows || []).filter(
+      (i: any) => i.curso_inscripciones?.status !== "dropped"
+    ).length;
+
+    const { data: respuestas, error } = await supabase
+      .from("curso_encuesta_modulo_respuestas")
+      .select("*")
+      .eq("module_id", moduleId);
+    if (error) {
+      console.error("Encuesta: error al leer informe:", error.code, error.message);
+      return { success: false as const, error: "No se pudo generar el informe." };
+    }
+    const lista = (respuestas || []) as any[];
+    const resumen = resumenEncuesta(lista);
+
+    return {
+      success: true as const,
+      nombreCurso: datos.nombreCurso,
+      nombreModulo: datos.nombreModulo,
+      cierreAt: cierreEncuesta(enviadaAt)?.toISOString() ?? null,
+      inscritos,
+      respondieron: lista.length,
+      promedios: resumen.promedios,
+      temasSugeridos: resumen.temasSugeridos,
+      comentarios: resumen.comentarios,
+    };
+  } catch (err: any) {
+    return { success: false as const, error: err.message || "No se pudo generar el informe." };
+  }
+}
+
+export async function confirmarDatosEncuestaModuloAction(...args: Parameters<typeof confirmarDatosEncuestaModuloActionBase>): ReturnType<typeof confirmarDatosEncuestaModuloActionBase> {
+  return medirTiempo("guardar confirmacion encuesta", () => confirmarDatosEncuestaModuloActionBase(...args));
+}
+

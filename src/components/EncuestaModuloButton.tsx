@@ -9,7 +9,7 @@ import {
   marcarEncuestaModuloEnviadaAction,
   resultadosEncuestaModuloAction,
 } from "@/app/(admin)/erp/cursos/encuesta-modulo-actions";
-import { PREGUNTAS_ENCUESTA } from "@/lib/encuesta-clase";
+import { PREGUNTAS_ENCUESTA, cierreEncuesta, encuestaVencida } from "@/lib/encuesta-clase";
 import { ecuadorDateTimeLabel } from "@/lib/ecuador-time";
 
 type Props = {
@@ -231,7 +231,12 @@ export default function EncuestaModuloButton({ moduleId, moduleName, canEdit, en
                           {enviada ? "Reenviar por WhatsApp" : "Enviar por WhatsApp"}
                         </a>
                         {enviada && (
-                          <p className="text-[11px] text-green-700">Confirmada como enviada: {ecuadorDateTimeLabel(enviadaAt)}</p>
+                          <p className="text-[11px] text-green-700">
+                            Confirmada como enviada: {ecuadorDateTimeLabel(enviadaAt)}.{" "}
+                            {encuestaVencida(enviadaAt)
+                              ? "La encuesta ya cerró."
+                              : `Cierra el ${ecuadorDateTimeLabel(cierreEncuesta(enviadaAt))} (24 horas).`}
+                          </p>
                         )}
                       </div>
                     )}
@@ -280,6 +285,23 @@ export default function EncuestaModuloButton({ moduleId, moduleName, canEdit, en
                         </div>
                       )}
                     </>
+                  )}
+                </div>
+
+                <div className="text-xs text-ink-700 bg-white border border-lilac-100 rounded-xl p-3">
+                  {!enviadaAt ? (
+                    <p>El informe se habilita 24 horas después de enviar la encuesta al grupo.</p>
+                  ) : encuestaVencida(enviadaAt) ? (
+                    <a
+                      href={`/erp/cursos/encuesta-informe/${moduleId}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-bold text-lilac-700 underline"
+                    >
+                      Abrir informe para imprimir o guardar como PDF
+                    </a>
+                  ) : (
+                    <p>El informe estará disponible el {ecuadorDateTimeLabel(cierreEncuesta(enviadaAt))}, cuando cierre la encuesta.</p>
                   )}
                 </div>
               </div>

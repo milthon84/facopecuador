@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  cierreEncuesta,
+  encuestaVencida,
   generarTokenEncuesta,
   construirMensajeEncuesta,
   construirUrlWhatsAppCompartir,
@@ -106,5 +108,29 @@ describe("limitarTemasWhatsApp con emoji en el límite", () => {
     expect(() => encodeURIComponent(r)).not.toThrow();
     expect(r.endsWith("…")).toBe(true);
     expect(r).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
+  });
+});
+
+describe("vigencia de la encuesta (24 h)", () => {
+  const envio = "2026-12-23T12:00:00.000Z";
+  it("no vence si nunca se marcó como enviada", () => {
+    expect(encuestaVencida(null, new Date("2030-01-01T00:00:00Z"))).toBe(false);
+    expect(encuestaVencida(undefined)).toBe(false);
+  });
+  it("sigue abierta antes de 24 h y vence al cumplirlas", () => {
+    expect(encuestaVencida(envio, new Date("2026-12-24T11:59:59.000Z"))).toBe(false);
+    expect(encuestaVencida(envio, new Date("2026-12-24T12:00:00.000Z"))).toBe(true);
+  });
+  it("volver a marcar como enviada reinicia el plazo", () => {
+    const reenvio = "2026-12-24T10:00:00.000Z";
+    expect(encuestaVencida(reenvio, new Date("2026-12-25T09:00:00.000Z"))).toBe(false);
+    expect(encuestaVencida(reenvio, new Date("2026-12-25T10:00:00.000Z"))).toBe(true);
+  });
+  it("cierreEncuesta suma 24 h y es null si no está enviada", () => {
+    expect(cierreEncuesta(envio)?.toISOString()).toBe("2026-12-24T12:00:00.000Z");
+    expect(cierreEncuesta(null)).toBeNull();
+  });
+  it("una fecha inválida no vence la encuesta", () => {
+    expect(encuestaVencida("no-es-fecha")).toBe(false);
   });
 });

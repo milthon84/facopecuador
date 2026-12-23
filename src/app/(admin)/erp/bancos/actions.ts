@@ -6,6 +6,7 @@ import { assertWritePermission } from "@/lib/auth-action";
 import { getVerifiedUser } from "@/lib/auth-cache";
 import { CACHE_TAGS } from "@/lib/catalog-cache";
 import { createCajaGeneralDepositJournalEntry, assertMonthOpen } from "@/lib/accounting";
+import { medirTiempo } from "@/lib/medicion-tiempos";
 
 export async function createBankAccountAction(data: {
   bank_name: string;
@@ -48,7 +49,7 @@ export async function createBankAccountAction(data: {
   return { success: true };
 }
 
-export async function addBankTransactionAction(data: {
+async function addBankTransactionActionBase(data: {
   account_id: string;
   type: "ingreso" | "egreso";
   amount: number;
@@ -167,3 +168,7 @@ export async function transferFromCajaAction(data: {
   return { success: true };
 }
 
+
+export async function addBankTransactionAction(...args: Parameters<typeof addBankTransactionActionBase>): ReturnType<typeof addBankTransactionActionBase> {
+  return medirTiempo("guardar movimiento bancario", () => addBankTransactionActionBase(...args));
+}
