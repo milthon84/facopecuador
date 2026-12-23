@@ -28,7 +28,18 @@ alter table public.curso_encuesta_modulo_respuestas add column if not exists q_a
 alter table public.curso_encuesta_modulo_respuestas add column if not exists tema_sugerido text;
 alter table public.curso_encuesta_modulo_respuestas add column if not exists comentario text;
 
-alter table public.curso_encuesta_modulo_respuestas alter column q_contenido drop not null, alter column q_claridad_docente drop not null, alter column q_ritmo drop not null, alter column q_aula drop not null, alter column q_recomendacion drop not null;
+-- Solo si existe la versión anterior (con preguntas antiguas): quita su obligatoriedad. En una base nueva no hace nada.
+do $$
+begin
+  if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'curso_encuesta_modulo_respuestas' and column_name = 'q_contenido') then
+    alter table public.curso_encuesta_modulo_respuestas
+      alter column q_contenido drop not null,
+      alter column q_claridad_docente drop not null,
+      alter column q_ritmo drop not null,
+      alter column q_aula drop not null,
+      alter column q_recomendacion drop not null;
+  end if;
+end $$;
 
 create index if not exists idx_curso_encuesta_modulo_respuestas_module on public.curso_encuesta_modulo_respuestas(module_id);
 

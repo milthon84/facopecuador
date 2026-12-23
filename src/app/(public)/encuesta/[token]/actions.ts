@@ -55,7 +55,11 @@ export async function enviarEncuestaAction(token: string, formData: FormData) {
     comentario,
   });
   if (error) {
-    console.error("Encuesta: error al guardar respuesta:", error.message);
+    console.error("Encuesta: error al guardar respuesta:", error.code, error.message);
+    // 42P01 tabla inexistente, 42703 columna inexistente: falta ejecutar la migración de la encuesta.
+    if (error.code === "42P01" || error.code === "42703") {
+      return { success: false, error: "La encuesta todavía no está disponible. Avisa a la administración de FACOP." };
+    }
     return { success: false, error: "No se pudo registrar tu respuesta. Intenta de nuevo." };
   }
 
