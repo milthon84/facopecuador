@@ -1,10 +1,12 @@
 "use server";
 
 import { createAdminClient } from "@/lib/supabase/admin";
-import { PREGUNTAS_ENCUESTA, limiteRespuestasEncuesta } from "@/lib/encuesta-clase";
+import { PREGUNTAS_ENCUESTA, limiteRespuestasEncuesta, encuestaVencida } from "@/lib/encuesta-clase";
 
 const MENSAJE_LIMITE =
   "Esta encuesta ya alcanzó el número máximo de respuestas. ¡Gracias por tu interés!";
+const MENSAJE_CERRADA =
+  "Esta encuesta ya cerró: estuvo disponible 48 horas. ¡Gracias por tu interés!";
 
 export async function enviarEncuestaAction(token: string, formData: FormData) {
   if (!token || token.length < 20 || token.length > 200) return { success: false, error: "Enlace no válido." };
@@ -28,10 +30,13 @@ export async function enviarEncuestaAction(token: string, formData: FormData) {
   const supabase = createAdminClient();
   const { data: enlace } = await supabase
     .from("curso_encuesta_modulo")
-    .select("module_id")
+    .select("module_id, enviada_at")
     .eq("token", token)
     .maybeSingle();
   if (!enlace) return { success: false, error: "Enlace no válido." };
+  if (encuestaVencida(enlace.enviada_at as string | null)) {
+    return { success: false, error: MENSAJE_CERRADA };
+  }
 
   // Tope por módulo: inscritos + margen. Es un límite aproximado: dos envíos al mismo
   // tiempo pueden pasarlo por unas pocas respuestas, y quien tenga el enlace puede agotar el cupo.

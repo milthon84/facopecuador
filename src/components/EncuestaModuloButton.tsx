@@ -9,7 +9,7 @@ import {
   marcarEncuestaModuloEnviadaAction,
   resultadosEncuestaModuloAction,
 } from "@/app/(admin)/erp/cursos/encuesta-modulo-actions";
-import { PREGUNTAS_ENCUESTA } from "@/lib/encuesta-clase";
+import { PREGUNTAS_ENCUESTA, cierreEncuesta, encuestaVencida } from "@/lib/encuesta-clase";
 import { ecuadorDateTimeLabel } from "@/lib/ecuador-time";
 
 type Props = {
@@ -231,7 +231,12 @@ export default function EncuestaModuloButton({ moduleId, moduleName, canEdit, en
                           {enviada ? "Reenviar por WhatsApp" : "Enviar por WhatsApp"}
                         </a>
                         {enviada && (
-                          <p className="text-[11px] text-green-700">Confirmada como enviada: {ecuadorDateTimeLabel(enviadaAt)}</p>
+                          <p className="text-[11px] text-green-700">
+                            Confirmada como enviada: {ecuadorDateTimeLabel(enviadaAt)}.{" "}
+                            {encuestaVencida(enviadaAt)
+                              ? "La encuesta ya cerró."
+                              : `Cierra el ${ecuadorDateTimeLabel(cierreEncuesta(enviadaAt))} (48 horas).`}
+                          </p>
                         )}
                       </div>
                     )}

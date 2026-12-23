@@ -1,5 +1,5 @@
 import { createAdminClient } from "@/lib/supabase/admin";
-import { PREGUNTAS_ENCUESTA, PREGUNTA_TEMA_SUGERIDO, PREGUNTA_COMENTARIO } from "@/lib/encuesta-clase";
+import { PREGUNTAS_ENCUESTA, PREGUNTA_TEMA_SUGERIDO, PREGUNTA_COMENTARIO, encuestaVencida } from "@/lib/encuesta-clase";
 import EncuestaForm from "./EncuestaForm";
 
 export const dynamic = "force-dynamic";
@@ -14,12 +14,20 @@ export default async function EncuestaPublicaPage({
 
   const { data: enlace } = await supabase
     .from("curso_encuesta_modulo")
-    .select("curso_modulos(number, name, cursos(name))")
+    .select("enviada_at, curso_modulos(number, name, cursos(name))")
     .eq("token", token)
     .maybeSingle();
 
   if (!enlace) {
     return <Mensaje titulo="Enlace no válido" texto="Revisa que hayas copiado el enlace completo." />;
+  }
+  if (encuestaVencida(enlace.enviada_at as string | null)) {
+    return (
+      <Mensaje
+        titulo="Esta encuesta ya cerró"
+        texto="Estuvo disponible 48 horas. ¡Gracias por tu interés!"
+      />
+    );
   }
 
   const modulo = (enlace as any).curso_modulos;
