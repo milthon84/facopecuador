@@ -150,10 +150,6 @@ export default function EncuestaModuloButton({ moduleId, moduleName, canEdit, en
                 {canEdit && (
                   <div className="space-y-3">
                     <div className="text-xs font-bold text-ink-950">1. Confirma los datos antes de enviar</div>
-                    <p className="text-[11px] text-ink-500">
-                      Revisa o corrige los datos. No se envía nada sin confirmarlos.
-                      {nombreCurso ? ` El grupo debe ser el de ${nombreCurso}.` : ""}
-                    </p>
 
                     <label className="block">
                       <span className="text-[11px] font-semibold text-ink-700">Docente que dio la clase</span>
@@ -221,31 +217,19 @@ export default function EncuestaModuloButton({ moduleId, moduleName, canEdit, en
 
                     {waUrl && (
                       <div className="space-y-3 border-t border-lilac-100 pt-3">
-                        <div className="text-xs font-bold text-ink-950">2. Envía al grupo de WhatsApp</div>
                         <p className="text-[11px] text-ink-600">
-                          Se abre WhatsApp con el mensaje ya escrito. Elige el grupo y presiona enviar.
-                          FACOP no puede ver si el mensaje salió, así que confirma aquí cuando lo hayas enviado.
+                          Se abre WhatsApp con el mensaje listo. Elige el grupo y envíalo.
                         </p>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <a
-                            href={waUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1.5 text-xs font-bold px-4 py-2 rounded-lg bg-green-600 text-white hover:bg-green-700"
-                          >
-                            <MessageCircle size={14} />
-                            {enviada ? "Reenviar por WhatsApp" : "Abrir WhatsApp"}
-                          </a>
-                          <button
-                            type="button"
-                            onClick={confirmarEnviada}
-                            disabled={trabajando}
-                            className="inline-flex items-center gap-1.5 text-xs font-bold px-4 py-2 rounded-lg border border-green-300 text-green-800 bg-green-50 hover:bg-green-100 disabled:opacity-60 cursor-pointer"
-                          >
-                            <CheckCircle2 size={14} />
-                            {enviada ? "Volver a confirmar envío" : "Ya la envié"}
-                          </button>
-                        </div>
+                        <a
+                          href={waUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={() => { void confirmarEnviada(); }}
+                          className="inline-flex items-center gap-1.5 text-xs font-bold px-4 py-2 rounded-lg bg-green-600 text-white hover:bg-green-700"
+                        >
+                          <MessageCircle size={14} />
+                          {enviada ? "Reenviar por WhatsApp" : "Enviar por WhatsApp"}
+                        </a>
                         {enviada && (
                           <p className="text-[11px] text-green-700">Confirmada como enviada: {ecuadorDateTimeLabel(enviadaAt)}</p>
                         )}

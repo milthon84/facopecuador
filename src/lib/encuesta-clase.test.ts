@@ -13,7 +13,7 @@ describe("generarTokenEncuesta", () => {
     const a = generarTokenEncuesta();
     const b = generarTokenEncuesta();
     expect(a).not.toBe(b);
-    expect(a).toMatch(/^[A-Za-z0-9_-]{32}$/);
+    expect(a).toMatch(/^[a-f0-9]{48}$/);
   });
 });
 

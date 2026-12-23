@@ -62,7 +62,8 @@ export const PREGUNTA_COMENTARIO =
 
 /** Token aleatorio y no adivinable para el enlace de la encuesta. */
 export function generarTokenEncuesta(): string {
-  return randomBytes(24).toString("base64url");
+  // Solo letras y números: un guion al final del enlace se pierde al pegarlo en WhatsApp.
+  return randomBytes(24).toString("hex");
 }
 
 export function construirMensajeEncuesta(params: {

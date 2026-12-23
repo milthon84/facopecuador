@@ -13,8 +13,12 @@ import {
   resumenEncuesta,
 } from "@/lib/encuesta-clase";
 
+// Dominio fijo para el enlace de la encuesta. No usa NEXT_PUBLIC_SITE_URL porque esa variable
+// es global (correos, Instagram, SRI) y en producción apuntaba a clinica.facop.com.ec.
+const DOMINIO_ENCUESTA = "https://facop.com.ec";
+
 function baseUrlPublica(): string {
-  return (process.env.NEXT_PUBLIC_SITE_URL || "https://facop.com.ec").replace(/\/$/, "");
+  return DOMINIO_ENCUESTA;
 }
 
 type DocenteOpcion = { id: string; full_name: string };
@@ -111,6 +115,36 @@ export async function obtenerEncuestaModuloAction(moduleId: string) {
 
     let token = existente?.token as string | undefined;
     let avisoEncuesta: string | null = null;
+    // Enlaces creados antes terminan en "-" o "_": WhatsApp puede cortarlos al enviarlos.
+    // Si aún no hay respuestas, se genera un enlace nuevo (solo letras y números) para que se reenvíe.
+    if (token && /[-_]$/.test(token)) {
+      const { count: respuestas } = await supabase
+        .from("curso_encuesta_modulo_respuestas")
+        .select("id", { count: "exact", head: true })
+        .eq("module_id", moduleId);
+      if ((respuestas ?? 0) === 0) {
+        // Solo se actualiza si el token sigue siendo el mismo (evita que dos peticiones se pisen).
+        const { data: renovado, error: renovarError } = await supabase
+          .from("curso_encuesta_modulo")
+          .update({ token: generarTokenEncuesta() })
+          .eq("module_id", moduleId)
+          .eq("token", token)
+          .select("token")
+          .maybeSingle();
+        if (!renovarError && renovado?.token) {
+          token = renovado.token as string;
+          avisoEncuesta = "Se generó un enlace nuevo. Reenvíalo al grupo: el anterior podía cortarse.";
+        } else {
+          // Otra petición ya renovó el enlace: se relee el token actual.
+          const { data: actual } = await supabase
+            .from("curso_encuesta_modulo")
+            .select("token")
+            .eq("module_id", moduleId)
+            .maybeSingle();
+          if (actual?.token) token = actual.token as string;
+        }
+      }
+    }
     if (!token) {
       const { data: creado, error: insertError } = await supabase
         .from("curso_encuesta_modulo")
