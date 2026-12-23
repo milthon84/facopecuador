@@ -66,10 +66,12 @@ export function generarTokenEncuesta(): string {
   return randomBytes(24).toString("hex");
 }
 
-/** Limita el texto de los temas en el mensaje de WhatsApp, cortando en palabra completa. */
+/** Limita el texto de los temas en el mensaje de WhatsApp, cortando en palabra completa.
+ *  Cuenta y corta por puntos de código, para no partir un emoji (quedaría un surrogate suelto). */
 export function limitarTemasWhatsApp(temas: string, max = 800): string {
-  if (temas.length <= max) return temas;
-  const corte = temas.slice(0, max);
+  const puntos = Array.from(temas);
+  if (puntos.length <= max) return temas;
+  const corte = puntos.slice(0, max).join("");
   const ultimoEspacio = corte.lastIndexOf(" ");
   const base = ultimoEspacio > 0 ? corte.slice(0, ultimoEspacio) : corte;
   return `${base.trimEnd()}…`;

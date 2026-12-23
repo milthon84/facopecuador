@@ -98,3 +98,13 @@ describe("limitarTemasWhatsApp", () => {
     expect(r.slice(0, -1).endsWith("tema")).toBe(false);
   });
 });
+
+describe("limitarTemasWhatsApp con emoji en el límite", () => {
+  it("no parte un emoji y el texto sigue siendo codificable en la URL", () => {
+    const temas = "a".repeat(799) + "😀" + " fin";
+    const r = limitarTemasWhatsApp(temas, 800);
+    expect(() => encodeURIComponent(r)).not.toThrow();
+    expect(r.endsWith("…")).toBe(true);
+    expect(r).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
+  });
+});
