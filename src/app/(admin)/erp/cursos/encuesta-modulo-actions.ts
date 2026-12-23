@@ -9,6 +9,8 @@ import {
   MAX_TEMAS_ENCUESTA,
   construirMensajeEncuesta,
   construirUrlWhatsAppCompartir,
+  cierreEncuesta,
+  encuestaVencida,
   generarTokenEncuesta,
   resumenEncuesta,
 } from "@/lib/encuesta-clase";
@@ -387,5 +389,66 @@ export async function resultadosEncuestaModuloAction(moduleId: string) {
     };
   } catch (err: any) {
     return { success: false, error: err.message || "No se pudieron cargar los resultados." };
+  }
+}
+
+/**
+ * Informe de la encuesta, sin nombres. Solo se entrega cuando la encuesta ya cerró (24 h después
+ * del último envío). El permiso se revisa aquí, en el servidor.
+ */
+export async function obtenerInformeEncuestaModuloAction(moduleId: string) {
+  try {
+    await assertPermission("/erp/cursos");
+    const supabase = createAdminClient();
+
+    const { data: enlace } = await supabase
+      .from("curso_encuesta_modulo")
+      .select("enviada_at")
+      .eq("module_id", moduleId)
+      .maybeSingle();
+    const enviadaAt = (enlace?.enviada_at as string | null | undefined) ?? null;
+    if (!encuestaVencida(enviadaAt)) {
+      return {
+        success: false as const,
+        error: "El informe todavía no está disponible.",
+        disponibleAt: cierreEncuesta(enviadaAt)?.toISOString() ?? null,
+      };
+    }
+
+    const datos = await cargarBasicoModulo(moduleId);
+    if (!datos) return { success: false as const, error: "Módulo no encontrado." };
+
+    const { data: inscritosRows } = await supabase
+      .from("curso_modulo_inscripciones")
+      .select("id, curso_inscripciones(status)")
+      .eq("module_id", moduleId);
+    const inscritos = (inscritosRows || []).filter(
+      (i: any) => i.curso_inscripciones?.status !== "dropped"
+    ).length;
+
+    const { data: respuestas, error } = await supabase
+      .from("curso_encuesta_modulo_respuestas")
+      .select("*")
+      .eq("module_id", moduleId);
+    if (error) {
+      console.error("Encuesta: error al leer informe:", error.code, error.message);
+      return { success: false as const, error: "No se pudo generar el informe." };
+    }
+    const lista = (respuestas || []) as any[];
+    const resumen = resumenEncuesta(lista);
+
+    return {
+      success: true as const,
+      nombreCurso: datos.nombreCurso,
+      nombreModulo: datos.nombreModulo,
+      cierreAt: cierreEncuesta(enviadaAt)?.toISOString() ?? null,
+      inscritos,
+      respondieron: lista.length,
+      promedios: resumen.promedios,
+      temasSugeridos: resumen.temasSugeridos,
+      comentarios: resumen.comentarios,
+    };
+  } catch (err: any) {
+    return { success: false as const, error: err.message || "No se pudo generar el informe." };
   }
 }

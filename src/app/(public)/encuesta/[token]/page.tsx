@@ -25,7 +25,7 @@ export default async function EncuestaPublicaPage({
     return (
       <Mensaje
         titulo="Esta encuesta ya cerró"
-        texto="Estuvo disponible 48 horas. ¡Gracias por tu interés!"
+        texto="Estuvo disponible 24 horas. ¡Gracias por tu interés!"
       />
     );
   }

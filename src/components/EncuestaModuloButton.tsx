@@ -235,7 +235,7 @@ export default function EncuestaModuloButton({ moduleId, moduleName, canEdit, en
                             Confirmada como enviada: {ecuadorDateTimeLabel(enviadaAt)}.{" "}
                             {encuestaVencida(enviadaAt)
                               ? "La encuesta ya cerró."
-                              : `Cierra el ${ecuadorDateTimeLabel(cierreEncuesta(enviadaAt))} (48 horas).`}
+                              : `Cierra el ${ecuadorDateTimeLabel(cierreEncuesta(enviadaAt))} (24 horas).`}
                           </p>
                         )}
                       </div>
@@ -285,6 +285,23 @@ export default function EncuestaModuloButton({ moduleId, moduleName, canEdit, en
                         </div>
                       )}
                     </>
+                  )}
+                </div>
+
+                <div className="text-xs text-ink-700 bg-white border border-lilac-100 rounded-xl p-3">
+                  {!enviadaAt ? (
+                    <p>El informe se habilita 24 horas después de enviar la encuesta al grupo.</p>
+                  ) : encuestaVencida(enviadaAt) ? (
+                    <a
+                      href={`/erp/cursos/encuesta-informe/${moduleId}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-bold text-lilac-700 underline"
+                    >
+                      Abrir informe para imprimir o guardar como PDF
+                    </a>
+                  ) : (
+                    <p>El informe estará disponible el {ecuadorDateTimeLabel(cierreEncuesta(enviadaAt))}, cuando cierre la encuesta.</p>
                   )}
                 </div>
               </div>

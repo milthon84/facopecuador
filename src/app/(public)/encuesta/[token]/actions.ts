@@ -6,7 +6,7 @@ import { PREGUNTAS_ENCUESTA, limiteRespuestasEncuesta, encuestaVencida } from "@
 const MENSAJE_LIMITE =
   "Esta encuesta ya alcanzó el número máximo de respuestas. ¡Gracias por tu interés!";
 const MENSAJE_CERRADA =
-  "Esta encuesta ya cerró: estuvo disponible 48 horas. ¡Gracias por tu interés!";
+  "Esta encuesta ya cerró: estuvo disponible 24 horas. ¡Gracias por tu interés!";
 
 export async function enviarEncuestaAction(token: string, formData: FormData) {
   if (!token || token.length < 20 || token.length > 200) return { success: false, error: "Enlace no válido." };
