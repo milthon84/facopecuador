@@ -64,7 +64,8 @@ export default function EncuestaModuloButton({ moduleId, moduleName, canEdit, en
         setNombreCurso(res.nombreCurso || "");
         setDocentesDisponibles(res.docentesDisponibles || []);
         setDocentesActuales(res.docentesActuales || []);
-        setDocenteIds(res.docenteIdsSugeridos || []);
+        // Con varios docentes no se preselecciona ninguno: así no se quita uno sin que Milton lo elija.
+        setDocenteIds((res.docentesActuales || []).length > 1 ? [] : (res.docenteIdsSugeridos || []));
         setTemas(res.temasConfirmados ?? res.temasSugeridos ?? "");
         setConfirmadoAt(res.datosConfirmadosAt ?? null);
         setEnviadaAt(res.enviadaAt ?? null);
@@ -156,6 +157,11 @@ export default function EncuestaModuloButton({ moduleId, moduleName, canEdit, en
 
                     <label className="block">
                       <span className="text-[11px] font-semibold text-ink-700">Docente que dio la clase</span>
+                      {docentesActuales.length > 1 && (
+                        <p className="text-[11px] rounded-lg bg-amber-50 border border-amber-200 text-amber-800 px-3 py-2 mt-1">
+                          Este módulo tiene varios docentes: {docentesActuales.map((d) => d.full_name).join(", ")}. Elige el que dio la clase; los demás se quitarán del módulo al confirmar.
+                        </p>
+                      )}
                       <select
                         value={docenteIds[0] ?? ""}
                         onChange={(e) => { setDocenteIds(e.target.value ? [e.target.value] : []); setWaUrl(null); }}
