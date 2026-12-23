@@ -13,6 +13,7 @@ import {
   cierreEncuesta,
   encuestaVencida,
   generarTokenEncuesta,
+  nombreModuloEncuesta,
   resumenEncuesta,
 } from "@/lib/encuesta-clase";
 
@@ -78,7 +79,7 @@ async function cargarDatosModulo(moduleId: string) {
   return {
     modulo,
     nombreCurso: (modulo as any).cursos?.name || "el curso",
-    nombreModulo: `Módulo ${modulo.number}: ${modulo.name}`,
+    nombreModulo: nombreModuloEncuesta(modulo.number, modulo.name),
     docentesActuales,
     docentesSugeridos,
     temasSugeridos,
@@ -111,7 +112,7 @@ async function cargarBasicoModulo(moduleId: string) {
 
   return {
     nombreCurso: modulo.cursos?.name || "el curso",
-    nombreModulo: `Módulo ${modulo.number}: ${modulo.name}`,
+    nombreModulo: nombreModuloEncuesta(modulo.number, modulo.name),
     docentesActuales,
   };
 }
@@ -151,7 +152,8 @@ export async function obtenerEncuestaModuloAction(moduleId: string) {
     let avisoEncuesta: string | null = null;
     // Enlaces creados antes terminan en "-" o "_": WhatsApp puede cortarlos al enviarlos.
     // Si aún no hay respuestas, se genera un enlace nuevo (solo letras y números) para que se reenvíe.
-    if (token && /[-_]$/.test(token)) {
+    // Solo si la encuesta nunca se envió: un enlace ya compartido con el grupo no cambia.
+    if (token && /[-_]$/.test(token) && !existente?.enviada_at) {
       const { count: respuestas } = await supabase
         .from("curso_encuesta_modulo_respuestas")
         .select("id", { count: "exact", head: true })
@@ -450,7 +452,9 @@ export async function obtenerInformeEncuestaModuloAction(moduleId: string) {
       comentarios: resumen.comentarios,
     };
   } catch (err: any) {
-    return { success: false as const, error: err.message || "No se pudo generar el informe." };
+    // Mensaje genérico: no se devuelven detalles internos ni de permisos al cliente.
+    console.error("Encuesta: error al generar informe:", err?.message);
+    return { success: false as const, error: "No se pudo generar el informe." };
   }
 }
 

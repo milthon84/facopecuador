@@ -121,6 +121,24 @@ export function cierreEncuesta(enviadaAt: string | null | undefined): Date | nul
   return new Date(envio + VIGENCIA_ENCUESTA_HORAS * 60 * 60 * 1000);
 }
 
+/**
+ * Nombre del módulo para la encuesta, sin repetir "Módulo N". Si el nombre guardado ya empieza
+ * con "Módulo N" (con o sin tilde, mayúsculas, espacios o separadores), se quita solo cuando N
+ * coincide con el número del módulo. Si el número es otro, o el nombre queda vacío, no se pierde nada.
+ */
+export function nombreModuloEncuesta(numero: number | string, nombre: string | null | undefined): string {
+  const n = String(numero).trim();
+  const base = `Módulo ${n}`;
+  const limpio = (nombre ?? "").trim();
+  if (!limpio) return base;
+  const m = limpio.match(/^m[óo]dulo\s*(\d+)\s*[:\-.]?\s*/i);
+  if (m && Number(m[1]) === Number(n)) {
+    const resto = limpio.slice(m[0].length).trim();
+    return resto ? `${base}: ${resto}` : base;
+  }
+  return `${base}: ${limpio}`;
+}
+
 export function limiteRespuestasEncuesta(inscritos: number): number {
   const base = Number.isFinite(inscritos) && inscritos > 0 ? Math.floor(inscritos) : 0;
   return Math.max(10, Math.ceil(base * 1.2));

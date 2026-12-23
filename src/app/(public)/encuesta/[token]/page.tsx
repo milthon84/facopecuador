@@ -1,5 +1,5 @@
 import { createAdminClient } from "@/lib/supabase/admin";
-import { PREGUNTAS_ENCUESTA, PREGUNTA_TEMA_SUGERIDO, PREGUNTA_COMENTARIO, encuestaVencida } from "@/lib/encuesta-clase";
+import { PREGUNTAS_ENCUESTA, PREGUNTA_TEMA_SUGERIDO, PREGUNTA_COMENTARIO, encuestaVencida, nombreModuloEncuesta } from "@/lib/encuesta-clase";
 import EncuestaForm from "./EncuestaForm";
 
 export const dynamic = "force-dynamic";
@@ -32,7 +32,7 @@ export default async function EncuestaPublicaPage({
 
   const modulo = (enlace as any).curso_modulos;
   const nombreCurso = modulo?.cursos?.name || "el curso";
-  const nombreModulo = modulo ? `Módulo ${modulo.number}: ${modulo.name}` : "";
+  const nombreModulo = modulo ? nombreModuloEncuesta(modulo.number, modulo.name) : "";
 
   return (
     <main className="min-h-screen bg-lilac-50/40 py-10 px-4">
