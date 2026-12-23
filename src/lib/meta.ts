@@ -153,6 +153,8 @@ export async function publishToMeta({
                 media_type: "REELS",
                 video_url: videoUrl,
                 caption: postText,
+                // Que el Reel también quede en la cuadrícula del perfil (historial), no solo en la pestaña Reels.
+                share_to_feed: true,
                 access_token: pageAccessToken,
               }),
             }

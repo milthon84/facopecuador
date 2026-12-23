@@ -84,11 +84,30 @@ export async function savePostAction(formData: FormData): Promise<{ success: boo
 
         // 1. Si se va a publicar en Facebook o Instagram, subir temporalmente en alta resolución
         if ((publishFacebook || publishInstagram) && status === "published" && !isExpiredOrDraft) {
-          tempMetaStoragePath = `temp-meta/${Date.now()}_original.${fileExt}`;
+          // Instagram (Content Publishing API) solo acepta JPEG: convertir siempre la imagen para Meta.
+          // Si la conversión falla (p. ej. formato no soportado por sharp), se usa el original como respaldo.
+          let metaBuffer = originalBuffer;
+          let metaContentType = imageFile.type || "image/jpeg";
+          let metaExtension = fileExt;
+          try {
+            const jpeg = await optimizeImageForWeb(originalBuffer, {
+              maxWidth: 2048,
+              maxHeight: 2048,
+              quality: 90,
+              format: "jpeg",
+            });
+            metaBuffer = Buffer.from(jpeg.buffer);
+            metaContentType = jpeg.contentType;
+            metaExtension = jpeg.extension;
+          } catch (convErr: any) {
+            console.warn("No se pudo convertir la imagen a JPEG para Meta, se usará el original:", convErr?.message);
+          }
+
+          tempMetaStoragePath = `temp-meta/${Date.now()}_original.${metaExtension}`;
           const { error: tempUploadError } = await supabase.storage
             .from("web-assets")
-            .upload(tempMetaStoragePath, originalBuffer, {
-              contentType: imageFile.type || "image/jpeg",
+            .upload(tempMetaStoragePath, metaBuffer, {
+              contentType: metaContentType,
               upsert: true,
             });
 

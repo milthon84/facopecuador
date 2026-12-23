@@ -254,12 +254,14 @@ export default function PublicidadClientPage({
         }
 
         if (res.publishWarning) {
+          // Se mantiene el modal abierto para que el aviso de Meta/TikTok no desaparezca.
           setPostError(`Guardado en web con éxito, pero falló en redes sociales: ${res.publishWarning}`);
-          setPostSuccess(true);
-        } else {
-          setPostSuccess(true);
+          setPostSuccess(false);
+          router.refresh();
+          return;
         }
 
+        setPostSuccess(true);
         setTimeout(() => {
           handleCloseModal();
           router.refresh();
