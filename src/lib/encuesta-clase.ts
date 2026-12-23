@@ -66,6 +66,15 @@ export function generarTokenEncuesta(): string {
   return randomBytes(24).toString("hex");
 }
 
+/** Limita el texto de los temas en el mensaje de WhatsApp, cortando en palabra completa. */
+export function limitarTemasWhatsApp(temas: string, max = 800): string {
+  if (temas.length <= max) return temas;
+  const corte = temas.slice(0, max);
+  const ultimoEspacio = corte.lastIndexOf(" ");
+  const base = ultimoEspacio > 0 ? corte.slice(0, ultimoEspacio) : corte;
+  return `${base.trimEnd()}…`;
+}
+
 export function construirMensajeEncuesta(params: {
   nombreCurso: string;
   nombreModulo: string;
@@ -74,10 +83,10 @@ export function construirMensajeEncuesta(params: {
   url: string;
 }): string {
   return (
-    `Hola 👋 Esta es una encuesta para mejorar nuestros servicios. Queremos saber cómo les pareció el *${params.nombreModulo}* de *${params.nombreCurso}*.\n\n` +
+    `Hola 👋 Queremos saber cómo les pareció el *${params.nombreModulo}* de *${params.nombreCurso}*.\n\n` +
     `👨‍⚕️ *Docente:* ${params.docentes}\n` +
-    `📚 *Temas:*\n${params.temas}\n\n` +
-    `Toma 2 minutos y es anónima: ${params.url}\n\n` +
+    `📚 *Temas:*\n${limitarTemasWhatsApp(params.temas)}\n\n` +
+    `Es una encuesta para mejorar nuestros servicios. Toma 2 minutos y es anónima:\n${params.url}\n\n` +
     `¡Gracias! FACOP Ecuador`
   );
 }
