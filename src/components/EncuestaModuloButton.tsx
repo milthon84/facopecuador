@@ -41,6 +41,7 @@ export default function EncuestaModuloButton({ moduleId, moduleName, canEdit, en
   const [cambioDocente, setCambioDocente] = useState<{ agregados: string[]; quitados: string[] } | null>(null);
   const [confirmadoAt, setConfirmadoAt] = useState<string | null>(null);
   const [resultados, setResultados] = useState<Resultados | null>(null);
+  const [resultadosError, setResultadosError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
   const [cargado, setCargado] = useState(false);
@@ -73,6 +74,7 @@ export default function EncuestaModuloButton({ moduleId, moduleName, canEdit, en
     }
     resultadosEncuestaModuloAction(moduleId).then((res: any) => {
       if (res.success) setResultados(res as Resultados);
+      else setResultadosError(res.error || "No se pudieron cargar los resultados.");
     });
   }, [open, moduleId, canEdit]);
 
@@ -260,7 +262,9 @@ export default function EncuestaModuloButton({ moduleId, moduleName, canEdit, en
                     <BarChart3 size={14} className="text-lilac-600" />
                     Resultados anónimos ({resultados ? resultados.total : "…"} respuestas)
                   </div>
-                  {!resultados ? (
+                  {!resultados && resultadosError ? (
+                    <p className="text-xs text-red-600">{resultadosError}</p>
+                  ) : !resultados ? (
                     <p className="text-xs text-ink-500">Cargando...</p>
                   ) : resultados.total === 0 ? (
                     <p className="text-xs text-ink-500">Todavía no hay respuestas.</p>

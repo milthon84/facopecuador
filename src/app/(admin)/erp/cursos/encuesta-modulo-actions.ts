@@ -306,7 +306,13 @@ export async function resultadosEncuestaModuloAction(moduleId: string) {
       .select("*")
       .eq("module_id", moduleId)
       .order("created_at", { ascending: false });
-    if (error) return { success: false, error: error.message };
+    if (error) {
+      console.error("Encuesta: error al leer resultados:", error.code, error.message);
+      if (error.code === "PGRST205" || error.code === "42P01" || error.code === "42703") {
+        return { success: false, error: "Falta crear la tabla de encuestas en Supabase (migration_encuesta_clase.sql)." };
+      }
+      return { success: false, error: "No se pudieron cargar los resultados." };
+    }
 
     const lista = (data || []) as any[];
     const resumen = resumenEncuesta(lista);
