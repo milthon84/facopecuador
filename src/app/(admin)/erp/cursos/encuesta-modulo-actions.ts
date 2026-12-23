@@ -13,8 +13,12 @@ import {
   resumenEncuesta,
 } from "@/lib/encuesta-clase";
 
+// Dominio fijo para el enlace de la encuesta. No usa NEXT_PUBLIC_SITE_URL porque esa variable
+// es global (correos, Instagram, SRI) y en producción apuntaba a clinica.facop.com.ec.
+const DOMINIO_ENCUESTA = "https://facop.com.ec";
+
 function baseUrlPublica(): string {
-  return (process.env.NEXT_PUBLIC_SITE_URL || "https://facop.com.ec").replace(/\/$/, "");
+  return DOMINIO_ENCUESTA;
 }
 
 type DocenteOpcion = { id: string; full_name: string };
