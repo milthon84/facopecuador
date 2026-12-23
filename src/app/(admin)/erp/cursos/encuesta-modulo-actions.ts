@@ -82,6 +82,37 @@ async function cargarDatosModulo(moduleId: string) {
   };
 }
 
+/**
+ * Solo lo que el guardado necesita: nombres del curso y del módulo, y docentes asignados.
+ * Las consultas van en paralelo y no leen clases ni docentes sugeridos (el guardado recibe los temas).
+ */
+async function cargarBasicoModulo(moduleId: string) {
+  const supabase = createAdminClient();
+  const [moduloRes, asignadosRes] = await Promise.all([
+    supabase
+      .from("curso_modulos")
+      .select("id, number, name, cursos(name)")
+      .eq("id", moduleId)
+      .single(),
+    supabase
+      .from("modulo_profesores")
+      .select("teacher_id, profesores(id, full_name)")
+      .eq("module_id", moduleId),
+  ]);
+  const modulo = moduloRes.data as any;
+  if (moduloRes.error || !modulo) return null;
+
+  const docentesActuales: DocenteOpcion[] = (asignadosRes.data || [])
+    .map((d: any) => d.profesores)
+    .filter((p: any): p is DocenteOpcion => !!p?.id && !!p?.full_name);
+
+  return {
+    nombreCurso: modulo.cursos?.name || "el curso",
+    nombreModulo: `Módulo ${modulo.number}: ${modulo.name}`,
+    docentesActuales,
+  };
+}
+
 /** Lista de docentes registrados para el selector. */
 async function listarDocentes(): Promise<DocenteOpcion[]> {
   const supabase = createAdminClient();
@@ -208,15 +239,16 @@ export async function confirmarDatosEncuestaModuloAction(moduleId: string, docen
       return { success: false, error: "El texto de los temas es demasiado largo." };
     }
 
-    const datos = await cargarDatosModulo(moduleId);
+    // Lecturas independientes en paralelo: módulo, docentes elegidos y enlace de la encuesta.
+    const supabase = createAdminClient();
+    const [datos, profRes, enlaceRes] = await Promise.all([
+      cargarBasicoModulo(moduleId),
+      supabase.from("profesores").select("id, full_name").in("id", ids).eq("is_teacher", true),
+      supabase.from("curso_encuesta_modulo").select("token").eq("module_id", moduleId).maybeSingle(),
+    ]);
     if (!datos) return { success: false, error: "Módulo no encontrado." };
 
-    const supabase = createAdminClient();
-    const { data: profesores, error: profError } = await supabase
-      .from("profesores")
-      .select("id, full_name")
-      .in("id", ids)
-      .eq("is_teacher", true);
+    const { data: profesores, error: profError } = profRes;
     if (profError || !profesores || profesores.length !== ids.length) {
       return { success: false, error: "Alguno de los docentes elegidos no existe." };
     }
@@ -225,11 +257,7 @@ export async function confirmarDatosEncuestaModuloAction(moduleId: string, docen
     const nombresTexto = seleccionados.map((d) => d.full_name).join(", ").slice(0, MAX_DOCENTES_ENCUESTA);
 
     // Antes de tocar docentes, confirmar que el enlace de la encuesta existe.
-    const { data: enlaceExistente } = await supabase
-      .from("curso_encuesta_modulo")
-      .select("token")
-      .eq("module_id", moduleId)
-      .maybeSingle();
+    const { data: enlaceExistente } = enlaceRes;
     if (!enlaceExistente) return { success: false, error: "Primero abre la encuesta para generar el enlace." };
 
     const confirmadoAt = new Date().toISOString();
