@@ -16,14 +16,18 @@ describe("generarTokenEncuesta", () => {
 });
 
 describe("construirMensajeEncuesta", () => {
-  it("incluye curso, módulo y el enlace", () => {
+  it("incluye curso, módulo, docente, temas y el enlace", () => {
     const m = construirMensajeEncuesta({
       nombreCurso: "Implantología",
       nombreModulo: "Módulo 2",
+      docentes: "Dra. Ana Pérez",
+      temas: "• Anatomía ósea",
       url: "https://facop.com.ec/encuesta/abc",
     });
     expect(m).toContain("Implantología");
     expect(m).toContain("Módulo 2");
+    expect(m).toContain("Dra. Ana Pérez");
+    expect(m).toContain("Anatomía ósea");
     expect(m).toContain("https://facop.com.ec/encuesta/abc");
   });
 });

@@ -19,10 +19,14 @@ export function generarTokenEncuesta(): string {
 export function construirMensajeEncuesta(params: {
   nombreCurso: string;
   nombreModulo: string;
+  docentes: string;
+  temas: string;
   url: string;
 }): string {
   return (
-    `Hola 👋 Queremos saber cómo les pareció la clase del *${params.nombreModulo}* de *${params.nombreCurso}*.\n\n` +
+    `Hola 👋 Queremos saber cómo les pareció el *${params.nombreModulo}* de *${params.nombreCurso}*.\n\n` +
+    `👨‍⚕️ *Docente:* ${params.docentes}\n` +
+    `📚 *Temas:*\n${params.temas}\n\n` +
     `Son 1 minuto y son anónimas:\n${params.url}\n\n` +
     `¡Gracias! FACOP Ecuador`
   );
