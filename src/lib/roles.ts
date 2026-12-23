@@ -216,6 +216,7 @@ export const NAV_ITEMS: NavItemDef[] = [
   { href: "/erp/cursos",              label: "Cursos",              icon: "GraduationCap",   section: "Cursos",        roles: ["admin"] },
   { href: "/erp/cursos/profesores",   label: "Especialistas",       icon: "Award",           section: "Cursos",        roles: ["admin"] },
   { href: "/erp/cursos/alumnos",      label: "Alumnos",             icon: "Users",           section: "Cursos",        roles: ["admin", "recepcionista"] },
+  { href: "/erp/cursos/avisos",       label: "Avisos y Comunicados", icon: "Megaphone",     section: "Cursos",        roles: ["admin", "recepcionista"] },
 
   // General
   { href: "/erp/caja-general",        label: "Caja General",        icon: "Banknote",         section: "General",       roles: ["admin", "contador"] },

@@ -44,6 +44,7 @@ export default function EncuestaModuloButton({ moduleId, moduleName, canEdit, en
   const [confirmadoAt, setConfirmadoAt] = useState<string | null>(null);
   const [resultados, setResultados] = useState<Resultados | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [aviso, setAviso] = useState<string | null>(null);
   const [trabajando, setTrabajando] = useState(false);
 
   useEffect(() => setMounted(true), []);
@@ -71,6 +72,7 @@ export default function EncuestaModuloButton({ moduleId, moduleName, canEdit, en
         setTemas(temasInicial);
         setConfirmadoAt(res.datosConfirmadosAt ?? null);
         setEnviadaAt(res.enviadaAt ?? null);
+        setAviso(res.avisoEncuesta ?? null);
       });
     }
     resultadosEncuestaModuloAction(moduleId).then((res: any) => {
@@ -168,6 +170,7 @@ export default function EncuestaModuloButton({ moduleId, moduleName, canEdit, en
                       />
                     </label>
 
+                    {aviso && <p className="text-xs text-amber-700">{aviso}</p>}
                     {error && <p className="text-xs text-red-600">{error}</p>}
 
                     <button

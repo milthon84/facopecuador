@@ -108,7 +108,7 @@ export async function publishToMeta({
           const fbPostId = data.post_id || data.id;
           try {
             const fbPermalinkRes = await fetch(
-              `https://graph.facebook.com/v20.0/${fbPostId}?fields=permalink_url&access_token=${pageAccessToken}`
+              `https://graph.facebook.com/v20.0/${fbPostId}?fields=permalink_url`, { headers: { Authorization: `Bearer ${pageAccessToken}` } }
             );
             const fbPermalinkData = await fbPermalinkRes.json();
             if (fbPermalinkData.permalink_url) {
@@ -193,7 +193,7 @@ export async function publishToMeta({
           for (let attempt = 1; attempt <= 12; attempt++) {
             try {
               const statusRes = await fetch(
-                `https://graph.facebook.com/v20.0/${creationId}?fields=status_code,status&access_token=${pageAccessToken}`
+                `https://graph.facebook.com/v20.0/${creationId}?fields=status_code,status`, { headers: { Authorization: `Bearer ${pageAccessToken}` } }
               );
               const statusData = await statusRes.json();
               const statusCode = statusData.status_code;
@@ -263,7 +263,7 @@ export async function publishToMeta({
                 const mediaId = publishData.id;
                 try {
                   const igPermalinkRes = await fetch(
-                    `https://graph.facebook.com/v20.0/${mediaId}?fields=permalink&access_token=${pageAccessToken}`
+                    `https://graph.facebook.com/v20.0/${mediaId}?fields=permalink`, { headers: { Authorization: `Bearer ${pageAccessToken}` } }
                   );
                   const igPermalinkData = await igPermalinkRes.json();
                   if (igPermalinkData.permalink) {
@@ -342,8 +342,9 @@ export async function deleteFromMeta({
       }
 
       console.log(`Eliminando publicación en Facebook Graph API con ID: ${fbId}`);
-      const res = await fetch(`https://graph.facebook.com/v20.0/${fbId}?access_token=${pageAccessToken}`, {
+      const res = await fetch(`https://graph.facebook.com/v20.0/${fbId}`, {
         method: "DELETE",
+        headers: { Authorization: `Bearer ${pageAccessToken}` },
       });
       const data = await res.json();
       if (data.error && !data.error.message?.includes("does not exist")) {
@@ -373,8 +374,9 @@ export async function deleteFromMeta({
       }
 
       console.log(`Eliminando publicación en Instagram Graph API con ID: ${igId}`);
-      const res = await fetch(`https://graph.facebook.com/v20.0/${igId}?access_token=${pageAccessToken}`, {
+      const res = await fetch(`https://graph.facebook.com/v20.0/${igId}`, {
         method: "DELETE",
+        headers: { Authorization: `Bearer ${pageAccessToken}` },
       });
       const data = await res.json();
       if (data.error && !data.error.message?.includes("does not exist")) {

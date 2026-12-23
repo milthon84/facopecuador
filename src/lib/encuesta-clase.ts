@@ -54,3 +54,13 @@ export function promediosEncuesta(
   }
   return resultado;
 }
+
+/** Tope de respuestas por módulo: inscritos + 20% de margen, con mínimo de 10. */
+export function limiteRespuestasEncuesta(inscritos: number): number {
+  const base = Number.isFinite(inscritos) && inscritos > 0 ? Math.floor(inscritos) : 0;
+  return Math.max(10, Math.ceil(base * 1.2));
+}
+
+/** Largo máximo de docentes y temas confirmados antes de guardarlos. */
+export const MAX_DOCENTES_ENCUESTA = 300;
+export const MAX_TEMAS_ENCUESTA = 3000;
