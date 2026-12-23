@@ -3,6 +3,7 @@ import {
   generarTokenEncuesta,
   construirMensajeEncuesta,
   construirUrlWhatsAppCompartir,
+  limitarTemasWhatsApp,
   limiteRespuestasEncuesta,
   resumenEncuesta,
   PREGUNTAS_ENCUESTA,
@@ -81,5 +82,29 @@ describe("resumenEncuesta", () => {
     ]);
     expect(r.comentarios).toEqual(["Más prácticas"]);
     expect(r.temasSugeridos).toEqual(["Cirugía guiada"]);
+  });
+});
+
+describe("limitarTemasWhatsApp", () => {
+  it("deja intacto un texto corto", () => {
+    expect(limitarTemasWhatsApp("Anestesia y sutura")).toBe("Anestesia y sutura");
+  });
+  it("corta en palabra completa, máximo 800 caracteres, con puntos suspensivos", () => {
+    const largo = Array.from({ length: 300 }, (_, i) => `tema${i}`).join(" ");
+    const r = limitarTemasWhatsApp(largo);
+    expect(r.endsWith("…")).toBe(true);
+    expect(r.length).toBeLessThanOrEqual(801);
+    expect(largo.startsWith(r.slice(0, -1))).toBe(true);
+    expect(r.slice(0, -1).endsWith("tema")).toBe(false);
+  });
+});
+
+describe("limitarTemasWhatsApp con emoji en el límite", () => {
+  it("no parte un emoji y el texto sigue siendo codificable en la URL", () => {
+    const temas = "a".repeat(799) + "😀" + " fin";
+    const r = limitarTemasWhatsApp(temas, 800);
+    expect(() => encodeURIComponent(r)).not.toThrow();
+    expect(r.endsWith("…")).toBe(true);
+    expect(r).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
   });
 });

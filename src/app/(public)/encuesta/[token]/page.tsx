@@ -29,12 +29,13 @@ export default async function EncuestaPublicaPage({
   return (
     <main className="min-h-screen bg-lilac-50/40 py-10 px-4">
       <div className="max-w-xl mx-auto bg-white rounded-2xl border border-lilac-100 shadow-sm p-6 sm:p-8">
+        <img src="/logo.png" alt="FACOP Ecuador" className="h-14 w-auto mx-auto mb-4 object-contain" />
         <h1 className="text-xl font-bold text-ink-950">Encuesta de satisfacción</h1>
         <p className="text-sm text-ink-600 mt-1">
           {nombreCurso}{nombreModulo ? ` · ${nombreModulo}` : ""}
         </p>
         <p className="text-xs text-ink-500 mt-3">
-          Tus respuestas son anónimas: el docente y la coordinación solo ven promedios y comentarios sin nombres. Toma unos 2 minutos.
+          Esta encuesta es anónima.
         </p>
         <EncuestaForm
           token={token}
