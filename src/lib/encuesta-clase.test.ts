@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  nombreModuloEncuesta,
   cierreEncuesta,
   encuestaVencida,
   generarTokenEncuesta,
@@ -132,5 +133,27 @@ describe("vigencia de la encuesta (24 h)", () => {
   });
   it("una fecha inválida no vence la encuesta", () => {
     expect(encuestaVencida("no-es-fecha")).toBe(false);
+  });
+});
+
+describe("nombreModuloEncuesta", () => {
+  it("no repite el número si el nombre ya trae 'Modulo 3 :'", () => {
+    expect(nombreModuloEncuesta(3, "Modulo 3 : Protocolos en clase 1")).toBe("Módulo 3: Protocolos en clase 1");
+  });
+  it("acepta tilde, mayúsculas, guion, punto y sin separador", () => {
+    expect(nombreModuloEncuesta(3, "MÓDULO 3 - Protocolos")).toBe("Módulo 3: Protocolos");
+    expect(nombreModuloEncuesta(3, "modulo 3. Protocolos")).toBe("Módulo 3: Protocolos");
+    expect(nombreModuloEncuesta(3, "Modulo 3Protocolos")).toBe("Módulo 3: Protocolos");
+  });
+  it("si el número del nombre es otro, no quita nada", () => {
+    expect(nombreModuloEncuesta(3, "Modulo 2: Ortodoncia")).toBe("Módulo 3: Modulo 2: Ortodoncia");
+  });
+  it("sin nombre o con solo el prefijo usa 'Módulo N'", () => {
+    expect(nombreModuloEncuesta(3, "")).toBe("Módulo 3");
+    expect(nombreModuloEncuesta(3, null)).toBe("Módulo 3");
+    expect(nombreModuloEncuesta(3, "Modulo 3 :")).toBe("Módulo 3");
+  });
+  it("un nombre normal queda con el prefijo del número", () => {
+    expect(nombreModuloEncuesta(1, "Protocolos")).toBe("Módulo 1: Protocolos");
   });
 });
