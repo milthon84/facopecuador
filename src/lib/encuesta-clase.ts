@@ -74,10 +74,10 @@ export function construirMensajeEncuesta(params: {
   url: string;
 }): string {
   return (
-    `Hola 👋 Es una encuesta para mejorar nuestros servicios. Queremos saber cómo les pareció el *${params.nombreModulo}* de *${params.nombreCurso}*.\n\n` +
+    `Hola 👋 Esta es una encuesta para mejorar nuestros servicios. Queremos saber cómo les pareció el *${params.nombreModulo}* de *${params.nombreCurso}*.\n\n` +
     `👨‍⚕️ *Docente:* ${params.docentes}\n` +
     `📚 *Temas:*\n${params.temas}\n\n` +
-    `Son 2 minutos y son anónimas:\n${params.url}\n\n` +
+    `Toma 2 minutos y es anónima: ${params.url}\n\n` +
     `¡Gracias! FACOP Ecuador`
   );
 }
