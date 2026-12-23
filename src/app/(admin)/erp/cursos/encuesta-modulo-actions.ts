@@ -111,6 +111,26 @@ export async function obtenerEncuestaModuloAction(moduleId: string) {
 
     let token = existente?.token as string | undefined;
     let avisoEncuesta: string | null = null;
+    // Enlaces creados antes terminan en "-" o "_": WhatsApp puede cortarlos al enviarlos.
+    // Si aún no hay respuestas, se genera un enlace nuevo (solo letras y números) para que se reenvíe.
+    if (token && /[-_]$/.test(token)) {
+      const { count: respuestas } = await supabase
+        .from("curso_encuesta_modulo_respuestas")
+        .select("id", { count: "exact", head: true })
+        .eq("module_id", moduleId);
+      if ((respuestas ?? 0) === 0) {
+        const { data: renovado, error: renovarError } = await supabase
+          .from("curso_encuesta_modulo")
+          .update({ token: generarTokenEncuesta() })
+          .eq("module_id", moduleId)
+          .select("token")
+          .maybeSingle();
+        if (!renovarError && renovado?.token) {
+          token = renovado.token as string;
+          avisoEncuesta = "Se generó un enlace nuevo. Reenvíalo al grupo: el anterior podía cortarse.";
+        }
+      }
+    }
     if (!token) {
       const { data: creado, error: insertError } = await supabase
         .from("curso_encuesta_modulo")
