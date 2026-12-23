@@ -64,7 +64,8 @@ export default function EncuestaModuloButton({ moduleId, moduleName, canEdit, en
         setNombreCurso(res.nombreCurso || "");
         setDocentesDisponibles(res.docentesDisponibles || []);
         setDocentesActuales(res.docentesActuales || []);
-        setDocenteIds(res.docenteIdsSugeridos || []);
+        // Con varios docentes no se preselecciona ninguno: así no se quita uno sin que Milton lo elija.
+        setDocenteIds((res.docentesActuales || []).length > 1 ? [] : (res.docenteIdsSugeridos || []));
         setTemas(res.temasConfirmados ?? res.temasSugeridos ?? "");
         setConfirmadoAt(res.datosConfirmadosAt ?? null);
         setEnviadaAt(res.enviadaAt ?? null);
@@ -83,11 +84,6 @@ export default function EncuestaModuloButton({ moduleId, moduleName, canEdit, en
   const quitados = docentesActuales.filter((d) => !docenteIds.includes(d.id));
   const cambiaDocentes = agregados.length > 0 || quitados.length > 0;
   const datosListos = docenteIds.length > 0 && !!temas.trim();
-
-  function alternarDocente(id: string) {
-    setDocenteIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
-    setWaUrl(null);
-  }
 
   async function confirmarYPreparar() {
     setTrabajando(true);
@@ -159,27 +155,28 @@ export default function EncuestaModuloButton({ moduleId, moduleName, canEdit, en
                       {nombreCurso ? ` El grupo debe ser el de ${nombreCurso}.` : ""}
                     </p>
 
-                    <div className="block">
-                      <span className="text-[11px] font-semibold text-ink-700">Docentes que dieron la clase (marca uno o varios)</span>
+                    <label className="block">
+                      <span className="text-[11px] font-semibold text-ink-700">Docente que dio la clase</span>
+                      {docentesActuales.length > 1 && (
+                        <p className="text-[11px] rounded-lg bg-amber-50 border border-amber-200 text-amber-800 px-3 py-2 mt-1">
+                          Este módulo tiene varios docentes: {docentesActuales.map((d) => d.full_name).join(", ")}. Elige el que dio la clase; los demás se quitarán del módulo al confirmar.
+                        </p>
+                      )}
+                      <select
+                        value={docenteIds[0] ?? ""}
+                        onChange={(e) => { setDocenteIds(e.target.value ? [e.target.value] : []); setWaUrl(null); }}
+                        disabled={!cargado}
+                        className="input w-full text-sm mt-1"
+                      >
+                        <option value="">Elige un docente</option>
+                        {docentesDisponibles.map((d) => (
+                          <option key={d.id} value={d.id}>{d.full_name}</option>
+                        ))}
+                      </select>
                       {cargado && docentesDisponibles.length === 0 && (
                         <p className="text-[11px] text-red-600 mt-1">No hay docentes registrados. Agrégalos en Especialistas.</p>
                       )}
-                      <ul className="mt-1 space-y-1 max-h-48 overflow-y-auto border border-lilac-100 rounded-lg p-2">
-                        {docentesDisponibles.map((d) => (
-                          <li key={d.id}>
-                            <label className="flex items-center gap-2 text-sm cursor-pointer">
-                              <input
-                                type="checkbox"
-                                checked={docenteIds.includes(d.id)}
-                                onChange={() => alternarDocente(d.id)}
-                                disabled={!cargado}
-                              />
-                              <span>{d.full_name}</span>
-                            </label>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
+                    </label>
 
                     {cambiaDocentes && (
                       <p className="text-[11px] rounded-lg bg-amber-50 border border-amber-200 text-amber-800 px-3 py-2">
