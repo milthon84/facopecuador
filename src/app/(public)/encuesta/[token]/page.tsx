@@ -12,36 +12,28 @@ export default async function EncuestaPublicaPage({
   const { token } = await params;
   const supabase = createAdminClient();
 
-  const { data: envio } = await supabase
-    .from("curso_encuesta_envios")
-    .select("responded_at, curso_clases(title, date, curso_modulos(number, name, cursos(name)))")
+  const { data: enlace } = await supabase
+    .from("curso_encuesta_modulo")
+    .select("curso_modulos(number, name, cursos(name))")
     .eq("token", token)
     .maybeSingle();
 
-  if (!envio) {
+  if (!enlace) {
     return <Mensaje titulo="Enlace no válido" texto="Revisa que hayas copiado el enlace completo." />;
   }
 
-  if (envio.responded_at) {
-    return <Mensaje titulo="¡Gracias!" texto="Ya registramos tu respuesta. Tus comentarios nos ayudan a mejorar." />;
-  }
-
-  const clase = (envio as any).curso_clases;
-  const nombreCurso = clase?.curso_modulos?.cursos?.name || "tu curso";
-  const fecha = clase?.date
-    ? new Date(clase.date + "T12:00:00").toLocaleDateString("es-EC", { day: "numeric", month: "long", year: "numeric" })
-    : "";
+  const modulo = (enlace as any).curso_modulos;
+  const nombreCurso = modulo?.cursos?.name || "el curso";
+  const nombreModulo = modulo ? `Módulo ${modulo.number}: ${modulo.name}` : "";
 
   return (
     <main className="min-h-screen bg-lilac-50/40 py-10 px-4">
       <div className="max-w-xl mx-auto bg-white rounded-2xl border border-lilac-100 shadow-sm p-6 sm:p-8">
-        <h1 className="text-xl font-bold text-ink-950">Encuesta de la clase</h1>
+        <h1 className="text-xl font-bold text-ink-950">Encuesta de satisfacción</h1>
         <p className="text-sm text-ink-600 mt-1">
-          {nombreCurso}{fecha ? ` · ${fecha}` : ""}
+          {nombreCurso}{nombreModulo ? ` · ${nombreModulo}` : ""}
         </p>
-        <p className="text-xs text-ink-500 mt-3">
-          Tus respuestas son anónimas. El docente no ve quién respondió.
-        </p>
+        <p className="text-xs text-ink-500 mt-3">Tus respuestas son anónimas.</p>
         <EncuestaForm token={token} preguntas={PREGUNTAS_ENCUESTA.map((p) => ({ key: p.key, label: p.label }))} />
       </div>
     </main>

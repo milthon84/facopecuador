@@ -15,44 +15,23 @@ export async function enviarEncuestaAction(token: string, formData: FormData) {
     valores[p.key] = n;
   }
 
-  const comentarioRaw = String(formData.get("comentario") || "").trim();
-  const comentario = comentarioRaw.slice(0, 1000) || null;
+  const comentario = String(formData.get("comentario") || "").trim().slice(0, 1000) || null;
 
   const supabase = createAdminClient();
-
-  // Reclamar el enlace de forma atómica: solo una respuesta por enlace.
-  const { data: envio, error: envioError } = await supabase
-    .from("curso_encuesta_envios")
-    .update({ responded_at: new Date().toISOString() })
+  const { data: enlace } = await supabase
+    .from("curso_encuesta_modulo")
+    .select("module_id")
     .eq("token", token)
-    .is("responded_at", null)
-    .select("id, class_id")
     .maybeSingle();
+  if (!enlace) return { success: false, error: "Enlace no válido." };
 
-  if (envioError) return { success: false, error: "No se pudo registrar tu respuesta. Intenta de nuevo." };
-
-  if (!envio) {
-    const { data: existe } = await supabase
-      .from("curso_encuesta_envios")
-      .select("id")
-      .eq("token", token)
-      .maybeSingle();
-    if (!existe) return { success: false, error: "Enlace no válido." };
-    return { success: false, error: "Ya registramos tu respuesta. ¡Gracias!" };
-  }
-
-  // La respuesta se guarda sin referencia al alumno.
-  const { error: insertError } = await supabase.from("curso_encuesta_respuestas").insert({
-    class_id: envio.class_id,
+  // Respuesta anónima: solo se guarda el módulo, nunca quién responde.
+  const { error } = await supabase.from("curso_encuesta_modulo_respuestas").insert({
+    module_id: enlace.module_id,
     ...valores,
     comentario,
   });
-
-  if (insertError) {
-    // Liberar el enlace para que pueda intentar de nuevo.
-    await supabase.from("curso_encuesta_envios").update({ responded_at: null }).eq("id", envio.id);
-    return { success: false, error: "No se pudo registrar tu respuesta. Intenta de nuevo." };
-  }
+  if (error) return { success: false, error: "No se pudo registrar tu respuesta. Intenta de nuevo." };
 
   return { success: true };
 }

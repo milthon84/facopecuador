@@ -1,25 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   generarTokenEncuesta,
-  normalizarTelefonoEc,
-  construirUrlWhatsApp,
+  construirMensajeEncuesta,
+  construirUrlWhatsAppCompartir,
   promediosEncuesta,
 } from "@/lib/encuesta-clase";
-
-describe("normalizarTelefonoEc", () => {
-  it("convierte formato local 09… a 593…", () => {
-    expect(normalizarTelefonoEc("0998214857")).toBe("593998214857");
-    expect(normalizarTelefonoEc("099 821-4857")).toBe("593998214857");
-  });
-  it("respeta números que ya traen 593 o +593", () => {
-    expect(normalizarTelefonoEc("+593 99 821 4857")).toBe("593998214857");
-    expect(normalizarTelefonoEc("593998214857")).toBe("593998214857");
-  });
-  it("devuelve null si no hay teléfono", () => {
-    expect(normalizarTelefonoEc(null)).toBeNull();
-    expect(normalizarTelefonoEc("   ")).toBeNull();
-  });
-});
 
 describe("generarTokenEncuesta", () => {
   it("genera tokens distintos y seguros para URL", () => {
@@ -30,10 +15,24 @@ describe("generarTokenEncuesta", () => {
   });
 });
 
-describe("construirUrlWhatsApp", () => {
-  it("codifica el mensaje en la URL", () => {
-    const url = construirUrlWhatsApp("593998214857", "Hola & gracias");
-    expect(url).toBe("https://api.whatsapp.com/send?phone=593998214857&text=Hola%20%26%20gracias");
+describe("construirMensajeEncuesta", () => {
+  it("incluye curso, módulo y el enlace", () => {
+    const m = construirMensajeEncuesta({
+      nombreCurso: "Implantología",
+      nombreModulo: "Módulo 2",
+      url: "https://facop.com.ec/encuesta/abc",
+    });
+    expect(m).toContain("Implantología");
+    expect(m).toContain("Módulo 2");
+    expect(m).toContain("https://facop.com.ec/encuesta/abc");
+  });
+});
+
+describe("construirUrlWhatsAppCompartir", () => {
+  it("codifica el mensaje sin número, para elegir el grupo", () => {
+    const url = construirUrlWhatsAppCompartir("Hola & gracias");
+    expect(url).toBe("https://api.whatsapp.com/send?text=Hola%20%26%20gracias");
+    expect(url).not.toContain("phone=");
   });
 });
 
@@ -49,7 +48,6 @@ describe("promediosEncuesta", () => {
     expect(r.q_aula).toBe(2);
   });
   it("devuelve null cuando no hay respuestas", () => {
-    const r = promediosEncuesta([]);
-    expect(r.q_contenido).toBeNull();
+    expect(promediosEncuesta([]).q_contenido).toBeNull();
   });
 });

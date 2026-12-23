@@ -13,6 +13,8 @@ import { updateExpiredCourses, syncMissingModuleInscriptions } from "@/lib/cours
 import EditModuleModal from "@/components/EditModuleModal";
 import CopyCourseButton from "@/components/CopyCourseButton";
 import AttendanceListModal from "@/components/AttendanceListModal";
+import EncuestaModuloButton from "@/components/EncuestaModuloButton";
+import { ecuadorToday } from "@/lib/ecuador-time";
 import EditCourseModal from "@/components/EditCourseModal";
 import EnrollStudentModal from "@/components/EnrollStudentModal";
 import EnrollmentStatusSelector from "@/components/EnrollmentStatusSelector";
@@ -166,6 +168,22 @@ export default async function CursoDetallePage({
   const activeTab = tab ?? defaultTab;
 
   const modules = modulesRes.data || [];
+  const moduleIds = modules.map((m: any) => m.id);
+  const [clasesEncuestaRes, encuestasRes] = await Promise.all([
+    moduleIds.length
+      ? supabase.from("curso_clases").select("module_id, date").in("module_id", moduleIds)
+      : Promise.resolve({ data: [] as any[] }),
+    moduleIds.length
+      ? supabase.from("curso_encuesta_modulo").select("module_id, enviada_at").in("module_id", moduleIds)
+      : Promise.resolve({ data: [] as any[] }),
+  ]);
+  const hoyEcuador = ecuadorToday();
+  const modulosConClasePasada = new Set(
+    (clasesEncuestaRes.data || []).filter((c: any) => c.date <= hoyEcuador).map((c: any) => c.module_id)
+  );
+  const encuestaEnviadaPorModulo = new Map(
+    (encuestasRes.data || []).map((e: any) => [e.module_id, e.enviada_at as string | null])
+  );
   const assignedTeachers = assignedTeachersRes.data || [];
   const allTeachers = allTeachersRes.data || [];
   const allStudents = allStudentsRes.data || [];
@@ -448,6 +466,15 @@ export default async function CursoDetallePage({
                           moduleName={m.name}
                           moduleNumber={m.number}
                         />
+
+                        {modulosConClasePasada.has(m.id) && (
+                          <EncuestaModuloButton
+                            moduleId={m.id}
+                            moduleName={`Módulo ${m.number}: ${m.name}`}
+                            canEdit={canEdit}
+                            enviadaInicial={encuestaEnviadaPorModulo.get(m.id) ?? null}
+                          />
+                        )}
 
                         {canEdit && (
                           <div className="flex items-center gap-1">
