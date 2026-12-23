@@ -1,6 +1,7 @@
 "use server";
 
 import { createAdminClient } from "@/lib/supabase/admin";
+import { medirTiempo } from "@/lib/medicion-tiempos";
 import { assertPermission, assertWritePermission } from "@/lib/auth-action";
 import { ecuadorToday } from "@/lib/ecuador-time";
 import { aplicarCambioDocentes } from "@/lib/modulo-docentes";
@@ -229,7 +230,7 @@ export async function obtenerEncuestaModuloAction(moduleId: string) {
  * Guarda los docentes y los temas confirmados. Los docentes del módulo quedan exactamente
  * como están marcados aquí (se pueden agregar o quitar varios). Devuelve el enlace de WhatsApp. No envía nada.
  */
-export async function confirmarDatosEncuestaModuloAction(moduleId: string, docenteIds: string[], temas: string) {
+async function confirmarDatosEncuestaModuloActionBase(moduleId: string, docenteIds: string[], temas: string) {
   try {
     await assertWritePermission("/erp/cursos");
     const ids = Array.from(new Set((docenteIds || []).filter((id) => typeof id === "string" && id.length > 0 && id.length <= 64)));
@@ -452,3 +453,8 @@ export async function obtenerInformeEncuestaModuloAction(moduleId: string) {
     return { success: false as const, error: err.message || "No se pudo generar el informe." };
   }
 }
+
+export async function confirmarDatosEncuestaModuloAction(...args: Parameters<typeof confirmarDatosEncuestaModuloActionBase>): ReturnType<typeof confirmarDatosEncuestaModuloActionBase> {
+  return medirTiempo("guardar confirmacion encuesta", () => confirmarDatosEncuestaModuloActionBase(...args));
+}
+

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { medirTiempo } from "@/lib/medicion-tiempos";
 import { createAdminClient } from "@/lib/supabase/admin";
 import {
   generarClaveAcceso,
@@ -46,7 +47,7 @@ export async function GET(req: Request) {
   }
 }
 
-export async function POST(req: Request) {
+async function POSTBase(req: Request) {
   try {
     const supabase = createAdminClient();
 
@@ -478,4 +479,8 @@ export async function POST(req: Request) {
     console.error("Error en POST /api/nota-credito:", err);
     return NextResponse.json({ error: err.message || "Error procesando Nota de Crédito" }, { status: 500 });
   }
+}
+
+export async function POST(...args: Parameters<typeof POSTBase>): ReturnType<typeof POSTBase> {
+  return medirTiempo("nota de credito", () => POSTBase(...args));
 }

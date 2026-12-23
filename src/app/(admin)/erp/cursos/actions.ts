@@ -9,6 +9,7 @@ import { syncMissingModuleInscriptions } from "@/lib/courses";
 import { warmLocalStorageCache } from "@/lib/storage-cache-server";
 import { MAX_PORTADA_MB, MAX_BROCHURE_MB } from "@/lib/course-file-limits";
 import { validarTamanoArchivo } from "@/lib/archivos";
+import { medirTiempo } from "@/lib/medicion-tiempos";
 
 export async function copyCourseAction(courseId: string) {
   await assertWritePermission("/erp/cursos");
@@ -317,7 +318,7 @@ async function uploadImageBannerFile(supabase: any, imageFile: File): Promise<st
   return data.publicUrl;
 }
 
-export async function createCourseAction(formData: FormData) {
+async function createCourseActionBase(formData: FormData) {
   await assertWritePermission("/erp/cursos");
 
   const name = (formData.get("name") as string)?.trim();
@@ -1099,3 +1100,7 @@ export async function updateEnrollmentStatusAction(
   }
 }
 
+
+export async function createCourseAction(...args: Parameters<typeof createCourseActionBase>): ReturnType<typeof createCourseActionBase> {
+  return medirTiempo("crear curso", () => createCourseActionBase(...args));
+}
