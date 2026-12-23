@@ -45,7 +45,6 @@ export default function EncuestaForm({
         const esEscalaCorta = valores.length <= 5;
         return (
           <fieldset key={p.key}>
-            <div className="text-[11px] font-bold uppercase tracking-wide text-lilac-700 mb-1">{p.bloque}</div>
             <legend className="text-sm font-semibold text-ink-900 mb-2">{p.label}</legend>
             <div className={esEscalaCorta ? "flex gap-2" : "grid grid-cols-6 sm:grid-cols-11 gap-1.5"}>
               {valores.map((n) => (
