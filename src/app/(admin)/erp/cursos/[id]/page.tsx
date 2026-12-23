@@ -169,17 +169,25 @@ export default async function CursoDetallePage({
 
   const modules = modulesRes.data || [];
   const moduleIds = modules.map((m: any) => m.id);
-  const [clasesEncuestaRes, encuestasRes] = await Promise.all([
+  const [inscritosModuloRes, encuestasRes] = await Promise.all([
     moduleIds.length
-      ? supabase.from("curso_clases").select("module_id, date").in("module_id", moduleIds)
+      ? supabase.from("curso_modulo_inscripciones").select("module_id, curso_inscripciones(status)").in("module_id", moduleIds)
       : Promise.resolve({ data: [] as any[] }),
     moduleIds.length
       ? supabase.from("curso_encuesta_modulo").select("module_id, enviada_at").in("module_id", moduleIds)
       : Promise.resolve({ data: [] as any[] }),
   ]);
   const hoyEcuador = ecuadorToday();
-  const modulosConClasePasada = new Set(
-    (clasesEncuestaRes.data || []).filter((c: any) => c.date <= hoyEcuador).map((c: any) => c.module_id)
+  // Botón visible si el módulo tiene alumnos (la lista de "Asistencia & Pagos") y su fecha ya se cumplió (hora de Ecuador).
+  const modulosConAlumnos = new Set<string>(
+    (inscritosModuloRes.data || [])
+      .filter((i: any) => i.curso_inscripciones?.status !== "dropped")
+      .map((i: any) => i.module_id)
+  );
+  const modulosConClasePasada = new Set<string>(
+    modules
+      .filter((m: any) => m.start_date && m.start_date <= hoyEcuador && modulosConAlumnos.has(m.id))
+      .map((m: any) => m.id)
   );
   const encuestaEnviadaPorModulo = new Map(
     (encuestasRes.data || []).map((e: any) => [e.module_id, e.enviada_at as string | null])

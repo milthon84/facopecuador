@@ -77,18 +77,19 @@ export async function savePostAction(formData: FormData): Promise<{ success: boo
 
     // Procesar archivo de imagen si fue seleccionado
     if (imageFile && imageFile.size > 0) {
+      // El tipo lo envía el navegador; sharp también rechaza lo que no sea imagen.
+      if (imageFile.type && !imageFile.type.startsWith("image/")) {
+        return { success: false, error: "El archivo de portada debe ser una imagen." };
+      }
       try {
-        const fileExt = imageFile.name.split(".").pop() || "jpg";
         const arrayBuffer = await imageFile.arrayBuffer();
         const originalBuffer = Buffer.from(arrayBuffer);
 
         // 1. Si se va a publicar en Facebook o Instagram, subir temporalmente en alta resolución
         if ((publishFacebook || publishInstagram) && status === "published" && !isExpiredOrDraft) {
           // Instagram (Content Publishing API) solo acepta JPEG: convertir siempre la imagen para Meta.
-          // Si la conversión falla (p. ej. formato no soportado por sharp), se usa el original como respaldo.
-          let metaBuffer = originalBuffer;
-          let metaContentType = imageFile.type || "image/jpeg";
-          let metaExtension = fileExt;
+          // Si la conversión falla, NO se sube el original al bucket público: no es una imagen válida.
+          let jpegParaMeta: { buffer: Buffer; contentType: string; extension: string } | null = null;
           try {
             const jpeg = await optimizeImageForWeb(originalBuffer, {
               maxWidth: 2048,
@@ -96,27 +97,29 @@ export async function savePostAction(formData: FormData): Promise<{ success: boo
               quality: 90,
               format: "jpeg",
             });
-            metaBuffer = Buffer.from(jpeg.buffer);
-            metaContentType = jpeg.contentType;
-            metaExtension = jpeg.extension;
+            jpegParaMeta = { buffer: Buffer.from(jpeg.buffer), contentType: jpeg.contentType, extension: jpeg.extension };
           } catch (convErr: any) {
-            console.warn("No se pudo convertir la imagen a JPEG para Meta, se usará el original:", convErr?.message);
+            console.warn("No se pudo convertir la imagen a JPEG para Meta:", convErr?.message);
+            metaTempError = "el archivo no es una imagen válida para Meta";
           }
 
-          tempMetaStoragePath = `temp-meta/${Date.now()}_original.${metaExtension}`;
-          const { error: tempUploadError } = await supabase.storage
-            .from("web-assets")
-            .upload(tempMetaStoragePath, metaBuffer, {
-              contentType: metaContentType,
-              upsert: true,
-            });
+          if (jpegParaMeta) {
+            tempMetaStoragePath = `temp-meta/${Date.now()}_original.${jpegParaMeta.extension}`;
+            const { error: tempUploadError } = await supabase.storage
+              .from("web-assets")
+              .upload(tempMetaStoragePath, jpegParaMeta.buffer, {
+                contentType: jpegParaMeta.contentType,
+                upsert: true,
+              });
+            if (tempUploadError) {
+              console.warn("No se pudo subir temporal de alta resolución para Meta:", tempUploadError.message);
+              metaTempError = mensajeErrorSubida(tempUploadError.message, "la imagen de alta resolución para Meta");
+            }
+          }
 
-          if (!tempUploadError) {
+          if (jpegParaMeta && !metaTempError && tempMetaStoragePath) {
             const { data } = supabase.storage.from("web-assets").getPublicUrl(tempMetaStoragePath);
             metaHighResImageUrl = data.publicUrl;
-          } else {
-            console.warn("No se pudo subir temporal de alta resolución para Meta:", tempUploadError.message);
-            metaTempError = mensajeErrorSubida(tempUploadError.message, "la imagen de alta resolución para Meta");
           }
         }
 
