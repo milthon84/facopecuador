@@ -123,15 +123,25 @@ export async function obtenerEncuestaModuloAction(moduleId: string) {
         .select("id", { count: "exact", head: true })
         .eq("module_id", moduleId);
       if ((respuestas ?? 0) === 0) {
+        // Solo se actualiza si el token sigue siendo el mismo (evita que dos peticiones se pisen).
         const { data: renovado, error: renovarError } = await supabase
           .from("curso_encuesta_modulo")
           .update({ token: generarTokenEncuesta() })
           .eq("module_id", moduleId)
+          .eq("token", token)
           .select("token")
           .maybeSingle();
         if (!renovarError && renovado?.token) {
           token = renovado.token as string;
           avisoEncuesta = "Se generó un enlace nuevo. Reenvíalo al grupo: el anterior podía cortarse.";
+        } else {
+          // Otra petición ya renovó el enlace: se relee el token actual.
+          const { data: actual } = await supabase
+            .from("curso_encuesta_modulo")
+            .select("token")
+            .eq("module_id", moduleId)
+            .maybeSingle();
+          if (actual?.token) token = actual.token as string;
         }
       }
     }
