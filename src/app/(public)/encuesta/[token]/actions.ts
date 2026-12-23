@@ -11,13 +11,18 @@ export async function enviarEncuestaAction(token: string, formData: FormData) {
 
   const valores: Record<string, number> = {};
   for (const p of PREGUNTAS_ENCUESTA) {
-    const n = Number(formData.get(p.key));
-    if (!Number.isInteger(n) || n < 1 || n > 5) {
-      return { success: false, error: "Por favor responde todas las preguntas con una calificación del 1 al 5." };
+    const raw = formData.get(p.key);
+    if (raw === null || raw === "") {
+      return { success: false, error: "Por favor responde todas las preguntas." };
+    }
+    const n = Number(raw);
+    if (!Number.isInteger(n) || n < p.min || n > p.max) {
+      return { success: false, error: "Hay una calificación fuera de rango. Revisa tus respuestas." };
     }
     valores[p.key] = n;
   }
 
+  const temaSugerido = String(formData.get("tema_sugerido") || "").trim().slice(0, 500) || null;
   const comentario = String(formData.get("comentario") || "").trim().slice(0, 1000) || null;
 
   const supabase = createAdminClient();
@@ -46,10 +51,15 @@ export async function enviarEncuestaAction(token: string, formData: FormData) {
   const { error } = await supabase.from("curso_encuesta_modulo_respuestas").insert({
     module_id: enlace.module_id,
     ...valores,
+    tema_sugerido: temaSugerido,
     comentario,
   });
   if (error) {
-    console.error("Encuesta: error al guardar respuesta:", error.message);
+    console.error("Encuesta: error al guardar respuesta:", error.code, error.message);
+    // 42P01 tabla inexistente, 42703 columna inexistente: falta ejecutar la migración de la encuesta.
+    if (error.code === "42P01" || error.code === "42703") {
+      return { success: false, error: "La encuesta todavía no está disponible. Avisa a la administración de FACOP." };
+    }
     return { success: false, error: "No se pudo registrar tu respuesta. Intenta de nuevo." };
   }
 

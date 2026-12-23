@@ -3,7 +3,9 @@ import {
   generarTokenEncuesta,
   construirMensajeEncuesta,
   construirUrlWhatsAppCompartir,
-  promediosEncuesta,
+  limiteRespuestasEncuesta,
+  resumenEncuesta,
+  PREGUNTAS_ENCUESTA,
 } from "@/lib/encuesta-clase";
 
 describe("generarTokenEncuesta", () => {
@@ -40,18 +42,44 @@ describe("construirUrlWhatsAppCompartir", () => {
   });
 });
 
-describe("promediosEncuesta", () => {
-  it("promedia por pregunta e ignora valores vacíos", () => {
-    const r = promediosEncuesta([
-      { q_contenido: 5, q_claridad_docente: 4, q_ritmo: 3, q_aula: null, q_recomendacion: 5 },
-      { q_contenido: 4, q_claridad_docente: 5, q_ritmo: 4, q_aula: 2, q_recomendacion: 4 },
-    ]);
-    expect(r.q_contenido).toBe(4.5);
-    expect(r.q_claridad_docente).toBe(4.5);
-    expect(r.q_ritmo).toBe(3.5);
-    expect(r.q_aula).toBe(2);
+describe("limiteRespuestasEncuesta", () => {
+  it("usa inscritos + 20% con mínimo 10", () => {
+    expect(limiteRespuestasEncuesta(0)).toBe(10);
+    expect(limiteRespuestasEncuesta(5)).toBe(10);
+    expect(limiteRespuestasEncuesta(20)).toBe(24);
   });
+});
+
+describe("PREGUNTAS_ENCUESTA", () => {
+  it("tiene 4 escalas de 1 a 5 con extremos rotulados", () => {
+    expect(PREGUNTAS_ENCUESTA).toHaveLength(4);
+    expect(PREGUNTAS_ENCUESTA.every((p) => p.min === 1 && p.max === 5 && p.minLabel && p.maxLabel)).toBe(true);
+  });
+});
+
+describe("resumenEncuesta", () => {
+  it("promedia por pregunta e ignora vacíos", () => {
+    const r = resumenEncuesta([
+      { q_docente: 5, q_temas: 4, q_instalaciones: null, q_atencion: 3 },
+      { q_docente: 4, q_temas: 5, q_instalaciones: 2, q_atencion: 4 },
+    ]);
+    expect(r.promedios.q_docente).toBe(4.5);
+    expect(r.promedios.q_temas).toBe(4.5);
+    expect(r.promedios.q_instalaciones).toBe(2);
+    expect(r.promedios.q_atencion).toBe(3.5);
+  });
+
   it("devuelve null cuando no hay respuestas", () => {
-    expect(promediosEncuesta([]).q_contenido).toBeNull();
+    const r = resumenEncuesta([]);
+    expect(r.promedios.q_docente).toBeNull();
+  });
+
+  it("separa comentarios y temas sugeridos, ignorando vacíos", () => {
+    const r = resumenEncuesta([
+      { comentario: "Más prácticas", tema_sugerido: "" },
+      { comentario: "   ", tema_sugerido: "Cirugía guiada" },
+    ]);
+    expect(r.comentarios).toEqual(["Más prácticas"]);
+    expect(r.temasSugeridos).toEqual(["Cirugía guiada"]);
   });
 });
