@@ -1,15 +1,64 @@
 import { randomBytes } from "crypto";
 
-/** Preguntas de la encuesta de satisfacción (escala 1 a 5). */
-export const PREGUNTAS_ENCUESTA = [
-  { key: "q_contenido", label: "¿Qué tan útil fue el contenido?" },
-  { key: "q_claridad_docente", label: "¿Qué tan claro fue el docente al explicar?" },
-  { key: "q_ritmo", label: "¿Cómo le pareció el ritmo y el tiempo?" },
-  { key: "q_aula", label: "¿Cómo calificaría el aula o laboratorio?" },
-  { key: "q_recomendacion", label: "¿Qué tan probable es que recomiende este módulo?" },
-] as const;
+export type KeyPregunta = "q_docente" | "q_temas" | "q_instalaciones" | "q_atencion";
 
-export type PreguntaKey = (typeof PREGUNTAS_ENCUESTA)[number]["key"];
+export type PreguntaEncuesta = {
+  key: KeyPregunta;
+  bloque: string;
+  label: string;
+  min: number;
+  max: number;
+  minLabel: string;
+  maxLabel: string;
+};
+
+/**
+ * Preguntas de la encuesta. Escalas de 1 a 5 con extremos rotulados.
+ * Una idea por pregunta, redacción neutral, pocas preguntas y todas en un solo cuestionario corto.
+ */
+export const PREGUNTAS_ENCUESTA: PreguntaEncuesta[] = [
+  {
+    key: "q_docente",
+    bloque: "Docente",
+    label: "¿Qué tan bien explicó el docente los temas?",
+    min: 1,
+    max: 5,
+    minLabel: "Muy mal",
+    maxLabel: "Excelente",
+  },
+  {
+    key: "q_temas",
+    bloque: "Temas tratados",
+    label: "¿Qué tan útiles fueron los temas para su práctica?",
+    min: 1,
+    max: 5,
+    minLabel: "Nada útiles",
+    maxLabel: "Muy útiles",
+  },
+  {
+    key: "q_instalaciones",
+    bloque: "Instalaciones y aulas",
+    label: "¿Cómo calificaría las aulas y los equipos?",
+    min: 1,
+    max: 5,
+    minLabel: "Muy malos",
+    maxLabel: "Excelentes",
+  },
+  {
+    key: "q_atencion",
+    bloque: "Atención",
+    label: "¿Cómo calificaría la atención recibida (trato, coordinación, refrigerio)?",
+    min: 1,
+    max: 5,
+    minLabel: "Muy mala",
+    maxLabel: "Excelente",
+  },
+];
+
+export const PREGUNTA_TEMA_SUGERIDO =
+  "¿Qué tema le hizo falta o recomendaría agregar? (opcional)";
+export const PREGUNTA_COMENTARIO =
+  "¿Qué mejoraría del docente, las aulas o la atención? (opcional)";
 
 /** Token aleatorio y no adivinable para el enlace de la encuesta. */
 export function generarTokenEncuesta(): string {
@@ -27,7 +76,7 @@ export function construirMensajeEncuesta(params: {
     `Hola 👋 Queremos saber cómo les pareció el *${params.nombreModulo}* de *${params.nombreCurso}*.\n\n` +
     `👨‍⚕️ *Docente:* ${params.docentes}\n` +
     `📚 *Temas:*\n${params.temas}\n\n` +
-    `Son 1 minuto y son anónimas:\n${params.url}\n\n` +
+    `Son 2 minutos y son anónimas:\n${params.url}\n\n` +
     `¡Gracias! FACOP Ecuador`
   );
 }
@@ -35,24 +84,6 @@ export function construirMensajeEncuesta(params: {
 /** Enlace de WhatsApp sin número: abre el selector de chats para elegir el grupo. */
 export function construirUrlWhatsAppCompartir(mensaje: string): string {
   return `https://api.whatsapp.com/send?text=${encodeURIComponent(mensaje)}`;
-}
-
-/** Promedio por pregunta. Devuelve null cuando no hay respuestas válidas. */
-export function promediosEncuesta(
-  respuestas: Array<Record<string, number | string | null>>
-): Record<PreguntaKey, number | null> {
-  const resultado = {} as Record<PreguntaKey, number | null>;
-  for (const p of PREGUNTAS_ENCUESTA) {
-    const valores = respuestas
-      .map((r) => r[p.key])
-      .filter((v) => v !== null && v !== undefined && v !== "")
-      .map((v) => Number(v))
-      .filter((v) => Number.isFinite(v));
-    resultado[p.key] = valores.length
-      ? Math.round((valores.reduce((a, b) => a + b, 0) / valores.length) * 10) / 10
-      : null;
-  }
-  return resultado;
 }
 
 /** Tope de respuestas por módulo: inscritos + 20% de margen, con mínimo de 10. */
@@ -64,3 +95,40 @@ export function limiteRespuestasEncuesta(inscritos: number): number {
 /** Largo máximo de docentes y temas confirmados antes de guardarlos. */
 export const MAX_DOCENTES_ENCUESTA = 300;
 export const MAX_TEMAS_ENCUESTA = 3000;
+
+type FilaRespuesta = Record<string, number | string | null | undefined>;
+
+function valoresValidos(respuestas: FilaRespuesta[], key: string): number[] {
+  return respuestas
+    .map((r) => r[key])
+    .filter((v) => v !== null && v !== undefined && v !== "")
+    .map((v) => Number(v))
+    .filter((v) => Number.isFinite(v));
+}
+
+function redondear1(n: number): number {
+  return Math.round(n * 10) / 10;
+}
+
+/**
+ * Resumen de resultados: promedio por pregunta (escala 1 a 5), comentarios y temas sugeridos.
+ */
+export function resumenEncuesta(respuestas: FilaRespuesta[]) {
+  const promedios = {} as Record<KeyPregunta, number | null>;
+  for (const p of PREGUNTAS_ENCUESTA) {
+    const valores = valoresValidos(respuestas, p.key);
+    promedios[p.key] = valores.length
+      ? redondear1(valores.reduce((a, b) => a + b, 0) / valores.length)
+      : null;
+  }
+
+  return {
+    promedios,
+    comentarios: respuestas
+      .map((r) => r.comentario)
+      .filter((c): c is string => typeof c === "string" && c.trim() !== ""),
+    temasSugeridos: respuestas
+      .map((r) => r.tema_sugerido)
+      .filter((c): c is string => typeof c === "string" && c.trim() !== ""),
+  };
+}

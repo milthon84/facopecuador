@@ -19,32 +19,31 @@ type Props = {
   enviadaInicial: string | null;
 };
 
+type Docente = { id: string; full_name: string };
+
 type Resultados = {
   total: number;
   promedios: Record<string, number | null>;
   comentarios: string[];
-};
-
-type Datos = {
-  nombreCurso: string;
-  docenteValor: string;
-  temasValor: string;
-  docentesSugeridos: string;
-  temasSugeridos: string;
+  temasSugeridos: string[];
 };
 
 export default function EncuestaModuloButton({ moduleId, moduleName, canEdit, enviadaInicial }: Props) {
   const [open, setOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
   const [enviadaAt, setEnviadaAt] = useState<string | null>(enviadaInicial);
-  const [datos, setDatos] = useState<Datos | null>(null);
-  const [docente, setDocente] = useState("");
+  const [nombreCurso, setNombreCurso] = useState("");
+  const [docentesDisponibles, setDocentesDisponibles] = useState<Docente[]>([]);
+  const [docentesActuales, setDocentesActuales] = useState<Docente[]>([]);
+  const [docenteIds, setDocenteIds] = useState<string[]>([]);
   const [temas, setTemas] = useState("");
   const [waUrl, setWaUrl] = useState<string | null>(null);
+  const [cambioDocente, setCambioDocente] = useState<{ agregados: string[]; quitados: string[] } | null>(null);
   const [confirmadoAt, setConfirmadoAt] = useState<string | null>(null);
   const [resultados, setResultados] = useState<Resultados | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
+  const [cargado, setCargado] = useState(false);
   const [trabajando, setTrabajando] = useState(false);
 
   useEffect(() => setMounted(true), []);
@@ -53,26 +52,23 @@ export default function EncuestaModuloButton({ moduleId, moduleName, canEdit, en
   useEffect(() => {
     if (!open) return;
     setError(null);
+    setCargado(false);
     if (canEdit) {
       obtenerEncuestaModuloAction(moduleId).then((res: any) => {
         if (!res.success) {
           setError(res.error || "No se pudo preparar la encuesta.");
+          setCargado(true);
           return;
         }
-        const docenteInicial = res.docenteConfirmado ?? res.docentesSugeridos ?? "";
-        const temasInicial = res.temasConfirmados ?? res.temasSugeridos ?? "";
-        setDatos({
-          nombreCurso: res.nombreCurso,
-          docenteValor: docenteInicial,
-          temasValor: temasInicial,
-          docentesSugeridos: res.docentesSugeridos ?? "",
-          temasSugeridos: res.temasSugeridos ?? "",
-        });
-        setDocente(docenteInicial);
-        setTemas(temasInicial);
+        setNombreCurso(res.nombreCurso || "");
+        setDocentesDisponibles(res.docentesDisponibles || []);
+        setDocentesActuales(res.docentesActuales || []);
+        setDocenteIds(res.docenteIdsSugeridos || []);
+        setTemas(res.temasConfirmados ?? res.temasSugeridos ?? "");
         setConfirmadoAt(res.datosConfirmadosAt ?? null);
         setEnviadaAt(res.enviadaAt ?? null);
         setAviso(res.avisoEncuesta ?? null);
+        setCargado(true);
       });
     }
     resultadosEncuestaModuloAction(moduleId).then((res: any) => {
@@ -80,14 +76,27 @@ export default function EncuestaModuloButton({ moduleId, moduleName, canEdit, en
     });
   }, [open, moduleId, canEdit]);
 
+  const actualesIds = docentesActuales.map((d) => d.id);
+  const agregados = docentesDisponibles.filter((d) => docenteIds.includes(d.id) && !actualesIds.includes(d.id));
+  const quitados = docentesActuales.filter((d) => !docenteIds.includes(d.id));
+  const cambiaDocentes = agregados.length > 0 || quitados.length > 0;
+  const datosListos = docenteIds.length > 0 && !!temas.trim();
+
+  function alternarDocente(id: string) {
+    setDocenteIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+    setWaUrl(null);
+  }
+
   async function confirmarYPreparar() {
     setTrabajando(true);
     setError(null);
-    const res: any = await confirmarDatosEncuestaModuloAction(moduleId, docente, temas);
+    const res: any = await confirmarDatosEncuestaModuloAction(moduleId, docenteIds, temas);
     setTrabajando(false);
     if (res.success) {
       setWaUrl(res.waUrl);
       setConfirmadoAt(res.datosConfirmadosAt);
+      setCambioDocente(res.cambioDocentes ?? null);
+      if (res.docentesGuardados) setDocentesActuales(res.docentesGuardados);
     } else {
       setWaUrl(null);
       setError(res.error || "No se pudieron guardar los datos.");
@@ -104,7 +113,6 @@ export default function EncuestaModuloButton({ moduleId, moduleName, canEdit, en
   }
 
   const enviada = !!enviadaAt;
-  const datosListos = !!datos && !!docente.trim() && !!temas.trim();
 
   return (
     <>
@@ -112,6 +120,7 @@ export default function EncuestaModuloButton({ moduleId, moduleName, canEdit, en
         type="button"
         onClick={() => {
           setWaUrl(null);
+          setCambioDocente(null);
           setResultados(null);
           setOpen(true);
         }}
@@ -144,20 +153,39 @@ export default function EncuestaModuloButton({ moduleId, moduleName, canEdit, en
                   <div className="space-y-3">
                     <div className="text-xs font-bold text-ink-950">1. Confirma los datos antes de enviar</div>
                     <p className="text-[11px] text-ink-500">
-                      Se precargan con lo que existe en el sistema. Revísalos y corrígelos. No se envía nada sin confirmarlos.
-                      {datos?.nombreCurso ? ` El grupo debe ser el de ${datos.nombreCurso}.` : ""}
+                      Revisa o corrige los datos. No se envía nada sin confirmarlos.
+                      {nombreCurso ? ` El grupo debe ser el de ${nombreCurso}.` : ""}
                     </p>
 
-                    <label className="block">
-                      <span className="text-[11px] font-semibold text-ink-700">Docente que dio la clase</span>
-                      <input
-                        type="text"
-                        value={docente}
-                        onChange={(e) => { setDocente(e.target.value); setWaUrl(null); }}
-                        placeholder={datos?.docentesSugeridos ? "" : "Escribe el nombre del docente"}
-                        className="input w-full text-sm mt-1"
-                      />
-                    </label>
+                    <div className="block">
+                      <span className="text-[11px] font-semibold text-ink-700">Docentes que dieron la clase (marca uno o varios)</span>
+                      {cargado && docentesDisponibles.length === 0 && (
+                        <p className="text-[11px] text-red-600 mt-1">No hay docentes registrados. Agrégalos en Especialistas.</p>
+                      )}
+                      <ul className="mt-1 space-y-1 max-h-48 overflow-y-auto border border-lilac-100 rounded-lg p-2">
+                        {docentesDisponibles.map((d) => (
+                          <li key={d.id}>
+                            <label className="flex items-center gap-2 text-sm cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={docenteIds.includes(d.id)}
+                                onChange={() => alternarDocente(d.id)}
+                                disabled={!cargado}
+                              />
+                              <span>{d.full_name}</span>
+                            </label>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+
+                    {cambiaDocentes && (
+                      <p className="text-[11px] rounded-lg bg-amber-50 border border-amber-200 text-amber-800 px-3 py-2">
+                        Al confirmar, los docentes del módulo cambiarán.
+                        {agregados.length > 0 && ` Se agregan: ${agregados.map((d) => d.full_name).join(", ")}.`}
+                        {quitados.length > 0 && ` Se quitan: ${quitados.map((d) => d.full_name).join(", ")}.`}
+                      </p>
+                    )}
 
                     <label className="block">
                       <span className="text-[11px] font-semibold text-ink-700">Temas dados</span>
@@ -165,7 +193,7 @@ export default function EncuestaModuloButton({ moduleId, moduleName, canEdit, en
                         value={temas}
                         onChange={(e) => { setTemas(e.target.value); setWaUrl(null); }}
                         rows={4}
-                        placeholder={datos?.temasSugeridos ? "" : "Escribe los temas que se dieron"}
+                        placeholder={cargado ? "Escribe los temas que se dieron" : ""}
                         className="input w-full text-sm mt-1"
                       />
                     </label>
@@ -183,6 +211,13 @@ export default function EncuestaModuloButton({ moduleId, moduleName, canEdit, en
                     </button>
                     {confirmadoAt && !waUrl && (
                       <p className="text-[11px] text-ink-500">Última confirmación: {ecuadorDateTimeLabel(confirmadoAt)}</p>
+                    )}
+                    {cambioDocente && waUrl && (
+                      <p className="text-[11px] text-green-700">
+                        Docentes del módulo actualizados.
+                        {cambioDocente.agregados.length > 0 && ` Agregados: ${cambioDocente.agregados.join(", ")}.`}
+                        {cambioDocente.quitados.length > 0 && ` Quitados: ${cambioDocente.quitados.join(", ")}.`}
+                      </p>
                     )}
 
                     {waUrl && (
@@ -223,7 +258,7 @@ export default function EncuestaModuloButton({ moduleId, moduleName, canEdit, en
                 <div className="bg-lilac-50/40 border border-lilac-100 rounded-xl p-4 space-y-3">
                   <div className="text-xs font-bold text-ink-950 flex items-center gap-1.5">
                     <BarChart3 size={14} className="text-lilac-600" />
-                    Resultados ({resultados ? resultados.total : "…"} respuestas)
+                    Resultados anónimos ({resultados ? resultados.total : "…"} respuestas)
                   </div>
                   {!resultados ? (
                     <p className="text-xs text-ink-500">Cargando...</p>
@@ -232,16 +267,28 @@ export default function EncuestaModuloButton({ moduleId, moduleName, canEdit, en
                   ) : (
                     <>
                       <ul className="space-y-1">
-                        {PREGUNTAS_ENCUESTA.map((p) => (
-                          <li key={p.key} className="flex items-center justify-between text-xs text-ink-700 gap-3">
-                            <span>{p.label}</span>
-                            <strong className="shrink-0">{resultados.promedios[p.key] ?? "—"} / 5</strong>
-                          </li>
-                        ))}
+                        {PREGUNTAS_ENCUESTA.map((p) => {
+                          const valor = resultados.promedios[p.key];
+                          return (
+                            <li key={p.key} className="flex items-center justify-between text-xs text-ink-700 gap-3">
+                              <span>{p.bloque}</span>
+                              <strong className="shrink-0">{valor === null || valor === undefined ? "—" : `${valor} / ${p.max}`}</strong>
+                            </li>
+                          );
+                        })}
                       </ul>
+
+                      {resultados.temasSugeridos.length > 0 && (
+                        <div className="space-y-1.5">
+                          <div className="text-[11px] font-bold text-ink-700">Temas que sugieren</div>
+                          {resultados.temasSugeridos.map((c, i) => (
+                            <p key={i} className="text-xs text-ink-700 bg-white border border-lilac-100 rounded-lg px-3 py-2">{c}</p>
+                          ))}
+                        </div>
+                      )}
                       {resultados.comentarios.length > 0 && (
                         <div className="space-y-1.5">
-                          <div className="text-[11px] font-bold text-ink-700">Comentarios</div>
+                          <div className="text-[11px] font-bold text-ink-700">Qué les hizo falta</div>
                           {resultados.comentarios.map((c, i) => (
                             <p key={i} className="text-xs text-ink-700 bg-white border border-lilac-100 rounded-lg px-3 py-2">{c}</p>
                           ))}

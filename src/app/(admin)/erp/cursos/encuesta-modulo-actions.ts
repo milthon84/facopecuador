@@ -3,20 +3,23 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { assertPermission, assertWritePermission } from "@/lib/auth-action";
 import { ecuadorToday } from "@/lib/ecuador-time";
+import { aplicarCambioDocentes } from "@/lib/modulo-docentes";
 import {
   MAX_DOCENTES_ENCUESTA,
   MAX_TEMAS_ENCUESTA,
   construirMensajeEncuesta,
   construirUrlWhatsAppCompartir,
   generarTokenEncuesta,
-  promediosEncuesta,
+  resumenEncuesta,
 } from "@/lib/encuesta-clase";
 
 function baseUrlPublica(): string {
   return (process.env.NEXT_PUBLIC_SITE_URL || "https://facop.com.ec").replace(/\/$/, "");
 }
 
-/** Lee el módulo, sus docentes y las clases ya realizadas, para precargar la confirmación. */
+type DocenteOpcion = { id: string; full_name: string };
+
+/** Lee el módulo, sus docentes y su descripción, para precargar la confirmación. */
 async function cargarDatosModulo(moduleId: string) {
   const supabase = createAdminClient();
 
@@ -27,25 +30,29 @@ async function cargarDatosModulo(moduleId: string) {
     .single();
   if (moduloError || !modulo) return null;
 
-  // Docentes configurados en el módulo; si no hay, los del curso.
-  const { data: docentes } = await supabase
+  // Docentes asignados al módulo (los que se pueden cambiar en la confirmación).
+  const { data: asignados } = await supabase
     .from("modulo_profesores")
-    .select("profesores(full_name)")
+    .select("teacher_id, profesores(id, full_name)")
     .eq("module_id", moduleId);
-  let nombresDocentes = (docentes || [])
-    .map((d: any) => d.profesores?.full_name)
-    .filter((n: any): n is string => !!n);
-  if (nombresDocentes.length === 0) {
-    const { data: docentesCurso } = await supabase
+  const docentesActuales: DocenteOpcion[] = (asignados || [])
+    .map((d: any) => d.profesores)
+    .filter((p: any): p is DocenteOpcion => !!p?.id && !!p?.full_name);
+
+  // Si el módulo no tiene docentes, se sugieren los del curso para elegir uno.
+  let docentesSugeridos = docentesActuales;
+  if (docentesSugeridos.length === 0) {
+    const { data: delCurso } = await supabase
       .from("curso_profesores")
-      .select("role, profesores(full_name)")
+      .select("role, profesores(id, full_name)")
       .eq("course_id", (modulo as any).course_id);
-    nombresDocentes = (docentesCurso || [])
+    docentesSugeridos = (delCurso || [])
       .sort((a: any, b: any) => (a.role === "principal" ? -1 : 0) - (b.role === "principal" ? -1 : 0))
-      .map((d: any) => d.profesores?.full_name)
-      .filter((n: any): n is string => !!n);
+      .map((d: any) => d.profesores)
+      .filter((p: any): p is DocenteOpcion => !!p?.id && !!p?.full_name);
   }
 
+  // Clases ya realizadas: sirven de respaldo para los temas.
   const { data: clases } = await supabase
     .from("curso_clases")
     .select("title, description, date")
@@ -55,7 +62,8 @@ async function cargarDatosModulo(moduleId: string) {
   const temasDeClases = (clases || [])
     .map((c: any) => (c.description ? `• ${c.title}: ${c.description}` : `• ${c.title}`))
     .join("\n");
-  // Temas: la descripción configurada en el módulo; si falta, la del curso; y por último, las clases registradas.
+
+  // Temas: la descripción del módulo; si falta, la del curso; luego las clases.
   const descripcionModulo = (modulo as any).description?.trim();
   const descripcionCurso = (modulo as any).cursos?.description?.trim();
   const temasSugeridos = descripcionModulo || descripcionCurso || temasDeClases || "";
@@ -64,14 +72,27 @@ async function cargarDatosModulo(moduleId: string) {
     modulo,
     nombreCurso: (modulo as any).cursos?.name || "el curso",
     nombreModulo: `Módulo ${modulo.number}: ${modulo.name}`,
-    docentesSugeridos: nombresDocentes.join(", "),
+    docentesActuales,
+    docentesSugeridos,
     temasSugeridos,
   };
 }
 
+/** Lista de docentes registrados para el selector. */
+async function listarDocentes(): Promise<DocenteOpcion[]> {
+  const supabase = createAdminClient();
+  const { data } = await supabase
+    .from("profesores")
+    .select("id, full_name")
+    .eq("is_teacher", true)
+    .order("full_name");
+  return (data || []) as DocenteOpcion[];
+}
+
 /**
- * Devuelve los datos para la pantalla de confirmación: docente y temas precargados
- * desde el sistema, lo ya confirmado si existe, y el enlace de la encuesta.
+ * Datos para la pantalla de confirmación: docente y temas precargados desde el sistema,
+ * lo ya confirmado si existe, la lista de docentes y el enlace de la encuesta.
+ * Si el enlace no se puede crear, los datos siguen disponibles con un aviso.
  */
 export async function obtenerEncuestaModuloAction(moduleId: string) {
   try {
@@ -80,10 +101,11 @@ export async function obtenerEncuestaModuloAction(moduleId: string) {
 
     const datos = await cargarDatosModulo(moduleId);
     if (!datos) return { success: false, error: "Módulo no encontrado." };
+    const docentesDisponibles = await listarDocentes();
 
     const { data: existente } = await supabase
       .from("curso_encuesta_modulo")
-      .select("token, enviada_at, docente_texto, temas_texto, datos_confirmados_at")
+      .select("*")
       .eq("module_id", moduleId)
       .maybeSingle();
 
@@ -103,7 +125,6 @@ export async function obtenerEncuestaModuloAction(moduleId: string) {
           .eq("module_id", moduleId)
           .maybeSingle();
         if (!otro?.token) {
-          // Los datos del módulo siguen disponibles para revisarlos; solo falta el enlace.
           console.error("Encuesta: error al crear enlace:", insertError.message);
           avisoEncuesta = "No se pudo generar el enlace de la encuesta. Revisa que la base de datos tenga la tabla de encuestas.";
         } else {
@@ -114,18 +135,23 @@ export async function obtenerEncuestaModuloAction(moduleId: string) {
       }
     }
 
+    // Docentes marcados por defecto: los del módulo; si no hay, los del curso.
+    const docenteIdsSugeridos = (datos.docentesActuales.length > 0 ? datos.docentesActuales : datos.docentesSugeridos).map((d) => d.id);
+
     return {
       success: true,
       avisoEncuesta,
       url: token ? `${baseUrlPublica()}/encuesta/${token}` : null,
       nombreCurso: datos.nombreCurso,
       nombreModulo: datos.nombreModulo,
-      docentesSugeridos: datos.docentesSugeridos,
+      docentesDisponibles,
+      docentesActuales: datos.docentesActuales,
+      docenteIdsSugeridos,
       temasSugeridos: datos.temasSugeridos,
-      docenteConfirmado: existente?.docente_texto ?? null,
-      temasConfirmados: existente?.temas_texto ?? null,
-      datosConfirmadosAt: existente?.datos_confirmados_at ?? null,
-      enviadaAt: existente?.enviada_at ?? null,
+      temasConfirmados: (existente?.temas_texto as string | null | undefined) ?? null,
+      docenteConfirmado: (existente?.docente_texto as string | null | undefined) ?? null,
+      datosConfirmadosAt: (existente?.datos_confirmados_at as string | null | undefined) ?? null,
+      enviadaAt: (existente?.enviada_at as string | null | undefined) ?? null,
     };
   } catch (err: any) {
     return { success: false, error: err.message || "No se pudo preparar la encuesta." };
@@ -133,47 +159,100 @@ export async function obtenerEncuestaModuloAction(moduleId: string) {
 }
 
 /**
- * Guarda el docente y los temas confirmados y devuelve el enlace de WhatsApp
- * con esos datos. No envía nada por sí solo.
+ * Guarda los docentes y los temas confirmados. Los docentes del módulo quedan exactamente
+ * como están marcados aquí (se pueden agregar o quitar varios). Devuelve el enlace de WhatsApp. No envía nada.
  */
-export async function confirmarDatosEncuestaModuloAction(moduleId: string, docentes: string, temas: string) {
+export async function confirmarDatosEncuestaModuloAction(moduleId: string, docenteIds: string[], temas: string) {
   try {
     await assertWritePermission("/erp/cursos");
-    const docenteLimpio = docentes.trim();
+    const ids = Array.from(new Set((docenteIds || []).filter((id) => typeof id === "string" && id.length > 0 && id.length <= 64)));
     const temasLimpios = temas.trim();
-    if (!docenteLimpio || !temasLimpios) {
-      return { success: false, error: "Completa el docente y los temas antes de continuar." };
+    if (ids.length === 0 || !temasLimpios) {
+      return { success: false, error: "Elige al menos un docente y completa los temas antes de continuar." };
     }
-    if (docenteLimpio.length > MAX_DOCENTES_ENCUESTA || temasLimpios.length > MAX_TEMAS_ENCUESTA) {
-      return { success: false, error: "El texto del docente o de los temas es demasiado largo." };
+    if (temasLimpios.length > MAX_TEMAS_ENCUESTA) {
+      return { success: false, error: "El texto de los temas es demasiado largo." };
     }
 
     const datos = await cargarDatosModulo(moduleId);
     if (!datos) return { success: false, error: "Módulo no encontrado." };
 
     const supabase = createAdminClient();
-    const confirmadoAt = new Date().toISOString();
-    const { data: enlace, error } = await supabase
+    const { data: profesores, error: profError } = await supabase
+      .from("profesores")
+      .select("id, full_name")
+      .in("id", ids)
+      .eq("is_teacher", true);
+    if (profError || !profesores || profesores.length !== ids.length) {
+      return { success: false, error: "Alguno de los docentes elegidos no existe." };
+    }
+    const nombrePorId = new Map(profesores.map((p: any) => [p.id as string, String(p.full_name)]));
+    const seleccionados = ids.map((id) => ({ id, full_name: nombrePorId.get(id) || "" }));
+    const nombresTexto = seleccionados.map((d) => d.full_name).join(", ").slice(0, MAX_DOCENTES_ENCUESTA);
+
+    // Antes de tocar docentes, confirmar que el enlace de la encuesta existe.
+    const { data: enlaceExistente } = await supabase
       .from("curso_encuesta_modulo")
-      .update({
-        docente_texto: docenteLimpio,
-        temas_texto: temasLimpios,
-        datos_confirmados_at: confirmadoAt,
-      })
+      .select("token")
+      .eq("module_id", moduleId)
+      .maybeSingle();
+    if (!enlaceExistente) return { success: false, error: "Primero abre la encuesta para generar el enlace." };
+
+    const confirmadoAt = new Date().toISOString();
+    const actualesIds = datos.docentesActuales.map((d) => d.id);
+    const agregados = seleccionados.filter((d) => !actualesIds.includes(d.id));
+    const quitados = datos.docentesActuales.filter((d) => !ids.includes(d.id));
+    const cambiaDocentes = agregados.length > 0 || quitados.length > 0;
+
+    // Docentes del módulo: primero se agregan los nuevos y luego se quitan los desmarcados.
+    // Si algo falla, no se pierde ningún docente y el error se muestra.
+    if (cambiaDocentes) {
+      const cliente = {
+        insertar: async (filas: Array<{ module_id: string; teacher_id: string }>) => {
+          const { error: e } = await supabase.from("modulo_profesores").insert(filas);
+          return { error: e ? e.message : null };
+        },
+        quitar: async (mId: string, teacherIds: string[]) => {
+          const { error: e } = await supabase
+            .from("modulo_profesores")
+            .delete()
+            .eq("module_id", mId)
+            .in("teacher_id", teacherIds);
+          return { error: e ? e.message : null };
+        },
+      };
+      const resultado = await aplicarCambioDocentes(cliente, moduleId, actualesIds, ids);
+      if (!resultado.ok) return { success: false, error: resultado.error };
+    }
+
+    // Enlace y datos confirmados. Si la columna docente_id aún no existe, se guarda sin ella.
+    const base = { docente_texto: nombresTexto, temas_texto: temasLimpios, datos_confirmados_at: confirmadoAt };
+    let { data: enlace, error } = await supabase
+      .from("curso_encuesta_modulo")
+      .update({ ...base, docente_id: ids[0] })
       .eq("module_id", moduleId)
       .select("token")
       .maybeSingle();
+    if (error && error.message.includes("docente_id")) {
+      ({ data: enlace, error } = await supabase
+        .from("curso_encuesta_modulo")
+        .update(base)
+        .eq("module_id", moduleId)
+        .select("token")
+        .maybeSingle());
+    }
     if (error) {
       console.error("Encuesta: error al confirmar datos:", error.message);
       return { success: false, error: "No se pudieron guardar los datos." };
     }
-    if (!enlace) return { success: false, error: "Primero abre la encuesta para generar el enlace." };
+    if (!enlace) return { success: false, error: "No se pudo guardar. Vuelve a intentarlo." };
+
 
     const url = `${baseUrlPublica()}/encuesta/${enlace.token}`;
     const mensaje = construirMensajeEncuesta({
       nombreCurso: datos.nombreCurso,
       nombreModulo: datos.nombreModulo,
-      docentes: docenteLimpio,
+      docentes: nombresTexto,
       temas: temasLimpios,
       url,
     });
@@ -183,6 +262,13 @@ export async function confirmarDatosEncuestaModuloAction(moduleId: string, docen
       waUrl: construirUrlWhatsAppCompartir(mensaje),
       url,
       datosConfirmadosAt: confirmadoAt,
+      docentesGuardados: seleccionados,
+      cambioDocentes: cambiaDocentes
+        ? {
+            agregados: agregados.map((d) => d.full_name),
+            quitados: quitados.map((d) => d.full_name),
+          }
+        : null,
     };
   } catch (err: any) {
     return { success: false, error: err.message || "No se pudieron guardar los datos." };
@@ -199,17 +285,17 @@ export async function marcarEncuestaModuloEnviadaAction(moduleId: string) {
       .from("curso_encuesta_modulo")
       .update({ enviada_at: enviadaAt })
       .eq("module_id", moduleId);
-    if (error) {
-      console.error("Encuesta: error al marcar enviada:", error.message);
-      return { success: false, error: "No se pudo registrar el envío." };
-    }
+    if (error) return { success: false, error: error.message };
     return { success: true, enviadaAt };
   } catch (err: any) {
     return { success: false, error: err.message || "No se pudo registrar el envío." };
   }
 }
 
-/** Resultados anónimos del módulo: número de respuestas, promedios y comentarios. */
+/**
+ * Resultados anónimos del módulo. Lee todas las columnas, así que funciona con las respuestas
+ * guardadas antes de ampliar el cuestionario.
+ */
 export async function resultadosEncuestaModuloAction(moduleId: string) {
   try {
     await assertPermission("/erp/cursos");
@@ -217,20 +303,19 @@ export async function resultadosEncuestaModuloAction(moduleId: string) {
 
     const { data, error } = await supabase
       .from("curso_encuesta_modulo_respuestas")
-      .select("q_contenido, q_claridad_docente, q_ritmo, q_aula, q_recomendacion, comentario, created_at")
+      .select("*")
       .eq("module_id", moduleId)
       .order("created_at", { ascending: false });
-    if (error) {
-      console.error("Encuesta: error al leer resultados:", error.message);
-      return { success: false, error: "No se pudieron cargar los resultados." };
-    }
+    if (error) return { success: false, error: error.message };
 
     const lista = (data || []) as any[];
+    const resumen = resumenEncuesta(lista);
     return {
       success: true,
       total: lista.length,
-      promedios: promediosEncuesta(lista),
-      comentarios: lista.map((r) => r.comentario).filter((c): c is string => !!c && c.trim() !== ""),
+      promedios: resumen.promedios,
+      comentarios: resumen.comentarios,
+      temasSugeridos: resumen.temasSugeridos,
     };
   } catch (err: any) {
     return { success: false, error: err.message || "No se pudieron cargar los resultados." };

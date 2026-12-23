@@ -1,5 +1,5 @@
 import { createAdminClient } from "@/lib/supabase/admin";
-import { PREGUNTAS_ENCUESTA } from "@/lib/encuesta-clase";
+import { PREGUNTAS_ENCUESTA, PREGUNTA_TEMA_SUGERIDO, PREGUNTA_COMENTARIO } from "@/lib/encuesta-clase";
 import EncuestaForm from "./EncuestaForm";
 
 export const dynamic = "force-dynamic";
@@ -33,8 +33,15 @@ export default async function EncuestaPublicaPage({
         <p className="text-sm text-ink-600 mt-1">
           {nombreCurso}{nombreModulo ? ` · ${nombreModulo}` : ""}
         </p>
-        <p className="text-xs text-ink-500 mt-3">Tus respuestas son anónimas.</p>
-        <EncuestaForm token={token} preguntas={PREGUNTAS_ENCUESTA.map((p) => ({ key: p.key, label: p.label }))} />
+        <p className="text-xs text-ink-500 mt-3">
+          Tus respuestas son anónimas: el docente y la coordinación solo ven promedios y comentarios sin nombres. Toma unos 2 minutos.
+        </p>
+        <EncuestaForm
+          token={token}
+          preguntas={PREGUNTAS_ENCUESTA}
+          textoTemaSugerido={PREGUNTA_TEMA_SUGERIDO}
+          textoComentario={PREGUNTA_COMENTARIO}
+        />
       </div>
     </main>
   );
