@@ -36,7 +36,8 @@ export async function optimizeImageForWeb(
     const buffer = await pipeline.webp({ quality, effort: 4 }).toBuffer();
     return { buffer, contentType: "image/webp", extension: "webp" };
   } else {
-    const buffer = await pipeline.jpeg({ quality, mozjpeg: true }).toBuffer();
+    // JPEG no tiene transparencia: se aplana sobre blanco para que no queden zonas negras.
+    const buffer = await pipeline.flatten({ background: "#ffffff" }).jpeg({ quality, mozjpeg: true }).toBuffer();
     return { buffer, contentType: "image/jpeg", extension: "jpg" };
   }
 }

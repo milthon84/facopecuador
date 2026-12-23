@@ -23,7 +23,7 @@ function slugify(text: string): string {
 }
 
 // Guardar o actualizar artículo (Post)
-export async function savePostAction(formData: FormData): Promise<{ success: boolean; error?: string; publishWarning?: string }> {
+export async function savePostAction(formData: FormData): Promise<{ success: boolean; error?: string; publishWarning?: string; id?: string; imageUrl?: string; videoUrl?: string }> {
   let metaTempError: string | null = null;
   try {
     await assertWritePermission("/erp/publicidad");
@@ -75,6 +75,22 @@ export async function savePostAction(formData: FormData): Promise<{ success: boo
     let metaHighResImageUrl: string | null = null;
     let tempMetaStoragePath: string | null = null;
 
+    // IDs de redes sociales ya existentes (edición). Sirven para saber si hace falta publicar en Meta.
+    let facebookPostId: string | null = null;
+    let instagramPostId: string | null = null;
+    if (id) {
+      const { data: existingPost } = await supabase
+        .from("web_posts")
+        .select("facebook_post_id, instagram_post_id")
+        .eq("id", id)
+        .single();
+      if (existingPost) {
+        facebookPostId = existingPost.facebook_post_id;
+        instagramPostId = existingPost.instagram_post_id;
+      }
+    }
+    const faltaPublicarEnMeta = (publishFacebook && !facebookPostId) || (publishInstagram && !instagramPostId);
+
     // Procesar archivo de imagen si fue seleccionado
     if (imageFile && imageFile.size > 0) {
       // El tipo lo envía el navegador; sharp también rechaza lo que no sea imagen.
@@ -86,7 +102,8 @@ export async function savePostAction(formData: FormData): Promise<{ success: boo
         const originalBuffer = Buffer.from(arrayBuffer);
 
         // 1. Si se va a publicar en Facebook o Instagram, subir temporalmente en alta resolución
-        if ((publishFacebook || publishInstagram) && status === "published" && !isExpiredOrDraft) {
+        // Solo se sube la copia temporal si realmente se va a publicar en Meta (evita archivos huérfanos en Storage).
+        if (faltaPublicarEnMeta && status === "published" && !isExpiredOrDraft) {
           // Instagram (Content Publishing API) solo acepta JPEG: convertir siempre la imagen para Meta.
           // Si la conversión falla, NO se sube el original al bucket público: no es una imagen válida.
           let jpegParaMeta: { buffer: Buffer; contentType: string; extension: string } | null = null;
@@ -191,22 +208,7 @@ export async function savePostAction(formData: FormData): Promise<{ success: boo
       }
     }
 
-    let facebookPostId: string | null = null;
-    let instagramPostId: string | null = null;
     let publishWarning: string | null = metaTempError ? `La publicación en Meta usará la imagen sin alta resolución: ${metaTempError}` : null;
-
-    if (id) {
-      // Obtener IDs de publicación en redes sociales ya existentes
-      const { data: existingPost } = await supabase
-        .from("web_posts")
-        .select("facebook_post_id, instagram_post_id")
-        .eq("id", id)
-        .single();
-      if (existingPost) {
-        facebookPostId = existingPost.facebook_post_id;
-        instagramPostId = existingPost.instagram_post_id;
-      }
-    }
 
     // SI EL USUARIO DESMARCÓ FACEBOOK / INSTAGRAM, O EL ANUNCIO EXPIRÓ / PASÓ A BORRADOR:
     const unpublishFacebook = id && facebookPostId && (!publishFacebook || isExpiredOrDraft);
@@ -297,6 +299,7 @@ export async function savePostAction(formData: FormData): Promise<{ success: boo
       }
     }
 
+    let createdId: string | null = null;
     const postData: any = {
       title,
       slug,
@@ -324,23 +327,33 @@ export async function savePostAction(formData: FormData): Promise<{ success: boo
       }
     } else {
       // Modo Creación
-      const { error } = await supabase
+      const { data: creado, error } = await supabase
         .from("web_posts")
         .insert({
           ...postData,
           created_at: new Date().toISOString(),
-        });
+        })
+        .select("id")
+        .single();
 
       if (error) {
         return { success: false, error: `Error al crear el artículo en la base de datos: ${error.message}` };
       }
+      // Devolvemos el id para que, si hay un aviso de redes, el siguiente envío actualice este mismo artículo y no cree otro.
+      createdId = creado?.id ?? null;
     }
 
     revalidateTag("public-home");
     revalidatePath("/");
     revalidatePath("/noticias");
     revalidatePath("/erp/publicidad");
-    return { success: true, publishWarning: publishWarning || undefined };
+    return {
+      success: true,
+      publishWarning: publishWarning || undefined,
+      id: id || createdId || undefined,
+      imageUrl: imageUrl || undefined,
+      videoUrl: videoUrl || undefined,
+    };
   } catch (err: any) {
     console.error("Error general en savePostAction:", err);
     return { success: false, error: err?.message || "Ocurrió un error inesperado al procesar la solicitud." };
